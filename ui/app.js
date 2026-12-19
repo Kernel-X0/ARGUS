@@ -25,7 +25,7 @@ const I18N = {
     nokey: "no key", collecting: "Collecting…", ago: "", min: "min ago", h: "h ago", d: "d ago", by: "by", refutation: "Official statement" },
 };
 const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_config","n_audit","n_refs","n_reports","n_users","newref","rep7","rep30","sugg","mkref","newuser","create","add","go","collect","save","clear","k_posts","k_nar","k_alert","k_high","k_src","alerttitle","kwtitle","srctitle","stories","qualify","reset","off","on","out","test","sent","unq"];
-const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS"); return l.charAt(0).toUpperCase() + l.slice(1); };
+const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS").replace(/\bqr\b/g, "QR"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
 Object.assign(I18N.fr, { act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
@@ -80,8 +80,15 @@ function go(v) {
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
+let LAST = {};
+function countUp(el) {
+  const target = +el.textContent; if (!target || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const t0 = performance.now(), dur = 700;
+  const step = now => { const f = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - f, 3); el.textContent = Math.round(target * e); if (f < 1) requestAnimationFrame(step); else el.textContent = target; };
+  requestAnimationFrame(step);
+}
 let days = +(localStorage.getItem("argus_days") || 7);
-const RAMP = [[0, [23, 58, 107]], [.45, [47, 127, 214]], [.8, [230, 182, 85]], [1, [255, 90, 95]]];
+const RAMP = [[0, [29, 74, 143]], [.4, [47, 128, 214]], [.68, [128, 108, 232]], [.86, [232, 110, 150]], [1, [255, 90, 95]]];
 function heat(t) {
   for (let i = 1; i < RAMP.length; i++) if (t <= RAMP[i][0]) {
     const [t0, c0] = RAMP[i - 1], [t1, c1] = RAMP[i], f = (t - t0) / (t1 - t0);
@@ -90,21 +97,26 @@ function heat(t) {
   return "rgb(255,90,95)";
 }
 // Label nudges (map units) where a small region would collide with a neighbour.
-const NUDGE = { Littoral: [-34, 6], "Sud-Ouest": [-30, 26], "Nord-Ouest": [-14, -14], Ouest: [10, 6] };
-function drawMap(list) {
+const NUDGE = { Littoral: [44, -34], "Sud-Ouest": [-34, 30], "Nord-Ouest": [-14, -14], Ouest: [10, 6] };
+function drawMap(list, hot) {
   const m = Object.fromEntries(list.map(r => [r.region, r.n])), max = Math.max(1, ...Object.values(m)), t = T();
   let g = "";
   for (let x = 0; x <= 667; x += 83) g += `<path class="grat" d="M${x} 0V1000"/>`;
   for (let y = 0; y <= 1000; y += 83) g += `<path class="grat" d="M0 ${y}H667"/>`;
-  const land = Object.entries(CMR.regions).map(([name, r]) => {
-    const n = m[name] || 0;
-    return `<path class="land" data-r="${esc(name)}" data-n="${n}" d="${r.d}" fill="${n ? heat(.12 + .88 * n / Math.max(max, 6)) : "#0d1b33"}"/>`;
-  }).join("");
+  const land = Object.entries(CMR.regions).map(([name, r], i) => {
+    const n = m[name] || 0, alert = hot.has(name);
+    return `<path class="land ${alert ? "alert" : ""}" style="--i:${i}" data-r="${esc(name)}" data-n="${n}" d="${r.d}" fill="${n ? heat(.12 + .88 * n / Math.max(max, 6)) : "#0d1b33"}"/>`;
+  }).join("") + [...hot].filter(h => CMR.regions[h]).map(h => `<path class="pulse" d="${CMR.regions[h].d}"/>`).join("");
+  const cities = CMR.cities.map(c => c.cap
+    ? `<g class="city cap"><path d="M${c.x} ${c.y - 8}L${c.x + 7} ${c.y}L${c.x} ${c.y + 8}L${c.x - 7} ${c.y}Z"/><text x="${c.x + 12}" y="${c.y + 5}">${esc(c.n)}</text></g>`
+    : `<g class="city"><circle cx="${c.x}" cy="${c.y}" r="3.6"/>${c.n === "Douala" ? `<text x="${c.x - 9}" y="${c.y + 18}" text-anchor="end">${esc(c.n)}</text>` : ""}<title>${esc(c.n)}</title></g>`).join("");
   const labels = Object.entries(CMR.regions).map(([name, r]) => {
     const n = m[name] || 0, [dx, dy] = NUDGE[name] || [0, 0], x = r.c[0] + dx, y = r.c[1] + dy;
-    return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}" text-anchor="middle">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 28}" text-anchor="middle">${n}</text>` : ""}`;
+    return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}" text-anchor="middle">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 33}" text-anchor="middle">${n}</text>` : ""}`;
   }).join("");
-  $("#map").innerHTML = g + land + labels;
+  $("#map").innerHTML = g + land + labels + cities;
+  const rank = [...list].sort((a, b) => b.n - a.n).slice(0, 5), top = rank[0] ? rank[0].n : 1;
+  $("#regrank").innerHTML = rank.length ? rank.map(r => `<div class="rk"><span>${esc(r.region)}</span><i><b style="width:${Math.max(4, r.n / top * 100)}%"></b></i><em>${r.n}</em></div>`).join("") : "";
   const tip = $("#maptip"), wrap = $(".mapwrap");
   $$("#map .land").forEach(p => {
     p.onmousemove = e => { const b = wrap.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 190) + "px"; tip.style.top = (e.clientY - b.top + 14) + "px";
@@ -123,9 +135,9 @@ function activity(d) {
   const top = Math.max(...a);
   const grid = [0, .5, 1].map(f => { const yy = y(max * f); return `<line class="gridl" x1="${L}" x2="${W}" y1="${yy}" y2="${yy}"/><text class="axis" x="${L - 6}" y="${yy + 4}" text-anchor="end">${Math.round(max * f)}</text>`; }).join("");
   const bars = a.map((v, i) => { const x = L + i * bw + bw * .18, w = bw * .64, yy = y(v), last = i === n - 1;
-    return `<rect x="${x}" y="${yy}" width="${w}" height="${Math.max(v ? 2 : 0, H - B - yy)}" rx="2" fill="${v && v === top ? "#e6b655" : last ? "#7fc0ff" : "#3d86d8"}" opacity="${v ? 1 : 0}"><title>${v}</title></rect>
+    return `<rect x="${x}" y="${yy}" width="${w}" height="${Math.max(v ? 2 : 0, H - B - yy)}" rx="2" fill="url(#${v && v === top ? "bg2" : "bg1"})" opacity="${v ? 1 : 0}"><title>${v}</title></rect>
       <text class="axis" x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${lab(i)}</text>`; }).join("");
-  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img">${grid}${bars}</svg>`;
+  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5fb0ff"/><stop offset="1" stop-color="#2a68c0"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4d58c"/><stop offset="1" stop-color="#c9922f"/></linearGradient></defs>${grid}${bars}</svg>`;
 }
 function headline(d) {
   const t = T(), k = d.kpi, plural = (n, one, many) => n > 1 ? many : one;
@@ -148,14 +160,17 @@ async function loadDash(quiet) {
   const delta = k.prev24 ? `${k.posts24 >= k.prev24 ? "+" : ""}${Math.round((k.posts24 - k.prev24) * 100 / k.prev24)} % ${t.vsprev}` : "";
   $("#kpis").innerHTML = fig(k.posts24, t.fig_posts, delta) + fig(d.narratives.length, t.fig_nar, k.alerts ? `${k.alerts} ${t.h_alert}` : "", k.alerts ? "hot" : "")
     + fig(k.sources, t.fig_src, "") + fig(todo, t.fig_todo, k.high ? `${k.high} ${t.h_high}` : "", todo && k.high ? "warn" : "");
-  headline(d); drawMap(d.regions); activity(d);
-  $("#refreshed").textContent = k.last_collect ? `${t.last} : ${ago(k.last_collect)}` : "";
+  LAST = Object.fromEntries(d.narratives.map(n => [n.id, n]));
+  const hot = new Set(d.narratives.filter(n => n.region && (n.propagating || n.risk === "élevé")).map(n => n.region));
+  headline(d); drawMap(d.regions, hot); activity(d);
+  $$("#kpis .v").forEach(el => countUp(el));
+  $("#refreshed").textContent = k.last_collect ? `${t.last} ${ago(k.last_collect)}` : "";
   const L = $("#list");
   if (!d.narratives.length) { L.innerHTML = `<div class="empty">${t.nonew}</div>`; return; }
   L.innerHTML = d.narratives.map(n => {
     const mx = Math.max(1, ...n.daily);
     return `<div class="row-story r-${esc(n.risk)}" data-id="${n.id}" tabindex="0"><span class="bar-rc"></span>
-      <div><div class="t">${esc(n.label)}</div><div class="m">${n.volume} ${n.volume > 1 ? t.postsw : t.postsw.replace(/s$/, "")} · ${n.sources} ${n.sources > 1 ? t.srcs : t.srcs.replace(/s$/, "")}${n.last_hour ? ` · ${n.last_hour} ${t.lasth}` : ""}${n.status ? ` · <span class="st st-${esc(n.status)}">${t.status[n.status] || ""}</span>` : ""}</div></div>
+      <div><div class="t">${esc(n.label)}</div><div class="m">${n.volume} ${n.volume > 1 ? t.postsw : t.postsw.replace(/s$/, "")} · ${n.sources} ${n.sources > 1 ? t.srcs : t.srcs.replace(/s$/, "")}${n.last_hour ? ` · ${n.last_hour} ${t.lasth}` : ""}${n.region ? ` · <span class="reg">${esc(n.region)}</span>` : ""}${n.status ? ` · <span class="st st-${esc(n.status)}">${t.status[n.status] || ""}</span>` : ""}</div></div>
       <div class="s">${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}<span class="mini-bars">${n.daily.map(v => `<i style="height:${v ? Math.max(3, v / mx * 22) : 1}px;opacity:${v ? 1 : .25}"></i>`).join("")}</span></div></div>`;
   }).join("");
   $$(".row-story", L).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
@@ -173,15 +188,16 @@ async function loadDetail(id) {
   const canQ = me.role !== "lecteur";
   $("#detail").innerHTML = `
     <button class="close" id="dclose" aria-label="Fermer">×</button>
-    <h3>${esc(n.label)}</h3>
+    <div class="kick">${LAST[id] ? (LAST[id].propagating ? t.prop : t.risk[LAST[id].risk]) : ""}</div><h3>${esc(n.label)}</h3>
     <div class="row">${n.status ? `<span class="chip st-${esc(n.status)}">${t.status[n.status] || ""}</span>` : `<span class="chip">${t.unq}</span>`}
       ${n.qualified_by ? `<span class="chip">${t.by} ${esc(n.qualified_by)}</span>` : ""}
       ${n.refutation_url ? `<a class="chip" href="${safeUrl(n.refutation_url)}" target="_blank" rel="noopener noreferrer">${t.refutation} ↗</a>` : ""}</div>
+    ${LAST[id] ? `<div class="stats4"><div><b>${LAST[id].volume}</b><span>${t.postsw}</span></div><div><b>${LAST[id].sources}</b><span>${t.srcs}</span></div><div><b>${LAST[id].last_hour}</b><span>${t.lasth}</span></div><div><b>${LAST[id].baseline}</b><span>${t.base}</span></div></div>` : ""}
     ${n.note ? `<div class="note">${esc(n.note)}</div>` : ""}
     ${d.suggestions && d.suggestions.length ? `<div class="sec">${t.sugg}</div>` + d.suggestions.map(r => `<div class="post"><b>${esc(r.title)}</b> <span class="chip">${Math.round(r.similarity * 100)} %</span>
       ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">↗</a>` : ""}${r.body ? `<small>${esc(r.body.slice(0, 220))}</small>` : ""}</div>`).join("") : ""}
     <div class="sec">${t.hourly}</div>
-    <div class="bars">${d.hourly.map(v => `<i style="height:${Math.max(4, v / max * 100)}%" title="${v}"></i>`).join("")}</div>
+    <div class="bars">${d.hourly.map(v => `<i style="height:${Math.max(4, v / max * 100)}%" title="${v}"></i>`).join("")}</div><div class="axisrow"><span>−48 h</span><span>−24 h</span><span>${t.now}</span></div>
     ${d.regions.length ? `<div class="sec">${t.regions}</div><div class="row">${d.regions.map(r => `<span class="chip">${esc(r.region)} · ${r.n}</span>`).join("")}</div>` : ""}
     ${canQ ? `<div class="qual"><div class="sec">${t.qualify}</div>
       <div class="opts">${["vrai", "faux", "trompeur", "a_verifier"].map(s => `<button class="mini ${n.status === s ? "on" : ""}" data-s="${s}">${t.status[s]}</button>`).join("")}</div>

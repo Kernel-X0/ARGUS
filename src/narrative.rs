@@ -110,6 +110,19 @@ pub fn overview_window(conn: &Connection, window: i64) -> anyhow::Result<Vec<Val
             }
         }
     }
+    // Most cited region of each narrative inside the window, when at least one post names one.
+    let mut top_region: HashMap<i64, (String, i64)> = HashMap::new();
+    {
+        let mut st = conn.prepare(
+            "SELECT narrative_id, region, COUNT(*) FROM posts
+             WHERE narrative_id IS NOT NULL AND region IS NOT NULL AND published >= ?1 - ?2 GROUP BY narrative_id, region",
+        )?;
+        for (n, r, c) in st.query_map(params![now, window], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))?.flatten() {
+            if top_region.get(&n).map_or(true, |(_, best)| c > *best) {
+                top_region.insert(n, (r, c));
+            }
+        }
+    }
     let mut st = conn.prepare(
         "SELECT n.id, n.label, n.status, n.note, n.refutation_url, n.created, n.updated,
                 COUNT(p.id),
@@ -140,6 +153,7 @@ pub fn overview_window(conn: &Connection, window: i64) -> anyhow::Result<Vec<Val
                 "spark": spark.get(&id).map(|a| a.to_vec()).unwrap_or_else(|| vec![0; 24]),
                 "daily": daily.get(&id).map(|a| a.to_vec()).unwrap_or_else(|| vec![0; 7]),
                 "volume": vol,
+                "region": top_region.get(&id).map(|x| x.0.clone()),
             }),
         ));
     }
