@@ -19,7 +19,7 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 const HELP: &str = "ARGUS — veille des récits et rumeurs publics
 
   argus adduser <nom> <admin|analyste|lecteur>   crée un compte (mot de passe : variable ARGUS_PASSWORD ou entrée standard)
-  argus serve [--addr 127.0.0.1:8080] [--db argus.db] [--every 15] [--secure-cookie]
+  argus serve [--addr 127.0.0.1:8080] [--db argus.db] [--every 15] [--secure-cookie] [--no-2fa]
   argus report [--db argus.db] [--days 7] [--out rapport.pdf]   génère le rapport PDF
   argus alerts [--db argus.db]                   évalue et envoie les alertes en attente (sans collecte)
   argus collect [--db argus.db] [--show-rejected]  un cycle de collecte puis arrêt (--show-rejected : titres écartés)
@@ -113,6 +113,13 @@ async fn main() -> anyhow::Result<()> {
             let every: u64 = arg(&args, "--every").and_then(|v| v.parse().ok()).unwrap_or(15).max(1);
             let mut app = web::App::new(db::open(&dbpath)?, args.iter().any(|a| a == "--secure-cookie"));
             app.report_dir = std::path::Path::new(&dbpath).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("reports");
+            if args.iter().any(|a| a == "--no-2fa") {
+                if !(addr.starts_with("127.") || addr.starts_with("localhost")) {
+                    anyhow::bail!("--no-2fa est réservé aux essais locaux : l'adresse d'écoute doit être 127.0.0.1");
+                }
+                app.no_2fa = true;
+                eprintln!("ESSAI : double authentification désactivée (mot de passe seul). Ne jamais utiliser en production.");
+            }
             let app = Arc::new(app);
             let bg = app.clone();
             tokio::spawn(async move {

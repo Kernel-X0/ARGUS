@@ -35,6 +35,7 @@ function applyLang() {
   $$("[data-ph]").forEach(e => e.placeholder = T()[e.dataset.ph]);
   $("#lang").textContent = lang === "fr" ? "EN" : "FR";
 }
+fetch("/api/mode").then(r => r.json()).then(m => { if (!m.two_factor) { const l = $("#lc").closest("label"); l.style.display = "none"; $("#lc").required = false; } }).catch(() => {});
 async function api(path, opt = {}) {
   const r = await fetch(path, { credentials: "same-origin", headers: opt.body ? { "Content-Type": "application/json" } : {}, ...opt });
   const j = await r.json().catch(() => ({}));

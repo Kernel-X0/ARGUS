@@ -17,13 +17,14 @@ pub struct App {
     pub db: Mutex<Connection>,
     pub http: reqwest::Client,
     pub secure_cookie: bool,
+    pub no_2fa: bool,
     pub report_dir: std::path::PathBuf,
     attempts: Mutex<HashMap<String, (u32, Instant)>>,
 }
 
 impl App {
     pub fn new(db: Connection, secure_cookie: bool) -> Self {
-        Self { db: Mutex::new(db), http: collect::client(), secure_cookie, report_dir: std::path::PathBuf::from("reports"), attempts: Mutex::new(HashMap::new()) }
+        Self { db: Mutex::new(db), http: collect::client(), secure_cookie, no_2fa: false, report_dir: std::path::PathBuf::from("reports"), attempts: Mutex::new(HashMap::new()) }
     }
 }
 
@@ -73,6 +74,7 @@ fn need(app: &App, h: &HeaderMap, roles: &[&str]) -> Result<User, (StatusCode, J
 struct Login {
     user: String,
     password: String,
+    #[serde(default)]
     code: String,
 }
 
@@ -103,7 +105,7 @@ async fn login(State(app): State<Ctx>, Json(b): Json<Login>) -> Result<Response,
     let (ok, id, role, name) = match &row {
         Some((id, pass, role, totp, name)) => {
             let p = auth::verify_password(&b.password, pass);
-            let t = auth::verify_totp(totp, &b.code, db::now() as u64);
+            let t = app.no_2fa || auth::verify_totp(totp, &b.code, db::now() as u64);
             (p && t, *id, role.clone(), name.clone())
         }
         None => {
@@ -669,6 +671,7 @@ pub fn router(app: Ctx) -> Router {
         .route("/style.css", get(|| async { asset(include_str!("../ui/style.css"), "text/css; charset=utf-8") }))
         .route("/api/login", post(login))
         .route("/api/logout", post(logout))
+        .route("/api/mode", get(|State(app): State<Ctx>| async move { Json(json!({ "two_factor": !app.no_2fa })) }))
         .route("/api/me", get(me))
         .route("/api/overview", get(overview))
         .route("/api/narrative/:id", get(narrative_detail))
