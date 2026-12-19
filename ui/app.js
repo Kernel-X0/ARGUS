@@ -6,7 +6,7 @@ const safeUrl = u => /^https?:\/\//i.test(u) ? esc(u) : "#";
 
 const I18N = {
   fr: { tagline: "VEILLE DES RÉCITS PUBLICS", user: "IDENTIFIANT", pass: "MOT DE PASSE", code: "CODE À 6 CHIFFRES", enter: "ACCÉDER", sub: "VEILLE // RÉCITS PUBLICS",
-    n_dash: "TABLEAU DE BORD", n_search: "RECHERCHE", n_config: "SOURCES", n_audit: "JOURNAL", n_users: "COMPTES", newuser: "NOUVEAU COMPTE", create: "CRÉER", unote: "Le mot de passe est généré et affiché une seule fois, avec le QR code de la double authentification.", scan: "Scannez avec FreeOTP, Aegis ou Google Authenticator", pwonce: "Mot de passe (affiché une seule fois)", reset: "NOUVEAU QR", off: "DÉSACTIVER", on: "RÉACTIVER", out: "SORTIR", stories: "RÉCITS DU JOUR", pick: "Sélectionnez un récit.",
+    n_dash: "TABLEAU DE BORD", n_search: "RECHERCHE", n_config: "SOURCES", n_audit: "JOURNAL", alerttitle: "ALERTES E-MAIL / SMS", anote: "Une alerte part quand un récit non encore qualifié franchit le seuil du destinataire, puis seulement s'il s'aggrave ou après 12 h de silence. Message sans donnée personnelle : titre et compteurs.", test: "TESTER", sent: "alertes récentes", n_users: "COMPTES", newuser: "NOUVEAU COMPTE", create: "CRÉER", unote: "Le mot de passe est généré et affiché une seule fois, avec le QR code de la double authentification.", scan: "Scannez avec FreeOTP, Aegis ou Google Authenticator", pwonce: "Mot de passe (affiché une seule fois)", reset: "NOUVEAU QR", off: "DÉSACTIVER", on: "RÉACTIVER", out: "SORTIR", stories: "RÉCITS DU JOUR", pick: "Sélectionnez un récit.",
     allplat: "Toutes plateformes", allreg: "Toutes régions", go: "LANCER", kwtitle: "MOTS-CLÉS SUIVIS", srctitle: "FLUX RSS SUPPLÉMENTAIRES", add: "AJOUTER",
     srcnote: "Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont interrogés pour chaque mot-clé.", collect: "COLLECTER MAINTENANT",
     kw: "mot-clé", k_posts: "PUBLICATIONS 24 H", k_nar: "RÉCITS ACTIFS", k_alert: "PROPAGATION RAPIDE", k_high: "RISQUE ÉLEVÉ", k_src: "SOURCES", last: "dernière collecte",
@@ -15,7 +15,7 @@ const I18N = {
     save: "ENREGISTRER", clear: "EFFACER", saved: "Enregistré", regions: "Régions citées", posts: "Publications", hourly: "Publications par heure (48 h)", noresults: "Aucun résultat", nonew: "Aucune donnée : lancez une collecte (onglet Sources).",
     nokey: "clé absente", collecting: "Collecte en cours…", ago: "il y a", min: "min", h: "h", d: "j", by: "par", refutation: "Communiqué officiel" },
   en: { tagline: "PUBLIC NARRATIVE MONITORING", user: "USER ID", pass: "PASSWORD", code: "6-DIGIT CODE", enter: "ENTER", sub: "WATCH // PUBLIC NARRATIVES",
-    n_dash: "DASHBOARD", n_search: "SEARCH", n_config: "SOURCES", n_audit: "AUDIT LOG", n_users: "ACCOUNTS", newuser: "NEW ACCOUNT", create: "CREATE", unote: "The password is generated and shown once, with the two-factor QR code.", scan: "Scan with FreeOTP, Aegis or Google Authenticator", pwonce: "Password (shown once)", reset: "NEW QR", off: "DISABLE", on: "ENABLE", out: "LOG OUT", stories: "TODAY'S NARRATIVES", pick: "Select a narrative.",
+    n_dash: "DASHBOARD", n_search: "SEARCH", n_config: "SOURCES", n_audit: "AUDIT LOG", alerttitle: "E-MAIL / SMS ALERTS", anote: "An alert goes out when an unqualified narrative crosses the recipient's threshold, then only if it worsens or after 12 h of silence. No personal data: title and counters.", test: "TEST", sent: "recent alerts", n_users: "ACCOUNTS", newuser: "NEW ACCOUNT", create: "CREATE", unote: "The password is generated and shown once, with the two-factor QR code.", scan: "Scan with FreeOTP, Aegis or Google Authenticator", pwonce: "Password (shown once)", reset: "NEW QR", off: "DISABLE", on: "ENABLE", out: "LOG OUT", stories: "TODAY'S NARRATIVES", pick: "Select a narrative.",
     allplat: "All platforms", allreg: "All regions", go: "RUN", kwtitle: "TRACKED KEYWORDS", srctitle: "EXTRA RSS FEEDS", add: "ADD",
     srcnote: "Official sources only: APIs and public feeds. Google News and GDELT are queried for every keyword.", collect: "COLLECT NOW",
     kw: "keyword", k_posts: "POSTS 24 H", k_nar: "ACTIVE NARRATIVES", k_alert: "FAST SPREAD", k_high: "HIGH RISK", k_src: "SOURCES", last: "last collection",
@@ -65,7 +65,7 @@ function showApp() {
 function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   $$(".view").forEach(s => s.classList.toggle("hidden", s.id !== "v-" + v));
-  if (v === "dash") loadDash(); if (v === "config") loadConfig(); if (v === "audit") loadAudit(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
+  if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "audit") loadAudit(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
@@ -142,6 +142,16 @@ async function loadUsers() {
   $$("#ulist [data-a]").forEach(b => b.onclick = async () => { try { await api(`/api/users/${b.dataset.a}/active`, { method: "POST", body: JSON.stringify({ active: b.dataset.on === "1" }) }); loadUsers(); } catch (e) { alert(e.message); } });
 }
 $("#uform").onsubmit = async e => { e.preventDefault(); try { showEnrol(await api("/api/users", { method: "POST", body: JSON.stringify({ name: $("#un").value, role: $("#ur").value }) })); $("#un").value = ""; loadUsers(); } catch (er) { alert(er.message); } };
+async function loadAlerts() {
+  const d = await api("/api/alerts"), t = T();
+  $("#achan").textContent = `SMTP ${d.smtp ? "●" : "○"} · SMS ${d.sms ? "●" : "○"}`;
+  $("#rlist").innerHTML = d.recipients.length ? d.recipients.map(r => `<div class="item"><span>${esc(r.kind.toUpperCase())} · ${esc(r.address)} <small class="note">${esc(r.min_level)}</small></span>
+    <span><button class="mini" data-t="${r.id}">${t.test}</button> <button data-d="${r.id}">✕</button></span></div>`).join("") : `<div class="note">—</div>`;
+  $("#alog").innerHTML = d.recent.length ? `<div class="ptitle"><span>${t.sent}</span></div>` + d.recent.map(a => `<div class="item"><span>${esc(a.label)}</span><span class="note">${new Date(a.ts * 1000).toLocaleString(lang)}</span></div>`).join("") : "";
+  $$("#rlist [data-d]").forEach(b => b.onclick = async () => { await api("/api/recipients/" + b.dataset.d, { method: "DELETE" }); loadAlerts(); });
+  $$("#rlist [data-t]").forEach(b => b.onclick = async () => { try { await api(`/api/recipients/${b.dataset.t}/test`, { method: "POST" }); b.textContent = "✓"; } catch (e) { alert(e.message); } });
+}
+$("#rform").onsubmit = async e => { e.preventDefault(); try { await api("/api/recipients", { method: "POST", body: JSON.stringify({ kind: $("#rk").value, address: $("#ra").value, min_level: $("#rl").value }) }); $("#ra").value = ""; loadAlerts(); } catch (er) { alert(er.message); } };
 async function loadAudit() {
   const d = await api("/api/audit");
   $("#auditlist").innerHTML = d.entries.map(e => `<div class="log"><span>${new Date(e.ts * 1000).toLocaleString(lang)}</span><b>${esc(e.user)}</b><span>${esc(e.action)}</span><span>${esc(e.detail)}</span></div>`).join("");

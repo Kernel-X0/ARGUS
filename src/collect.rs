@@ -175,6 +175,7 @@ pub struct Report {
     pub grouped: usize,
     pub filtered: usize,
     pub rejected: Vec<String>,
+    pub alerts: usize,
     pub errors: Vec<String>,
 }
 
@@ -234,9 +235,15 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
     }
     connectors(db, http, &keywords, &rules, &mut rep).await;
     let ignore: HashSet<String> = keywords.iter().flat_map(|k| nlp::tokens(k)).collect();
+    {
+        let c = db.lock().unwrap();
+        rep.grouped = narrative::assign_pending(&c, &ignore).unwrap_or(0);
+        let _ = db::purge_old(&c);
+    }
+    let al = crate::alerts::run(db, http).await;
+    rep.alerts = al.alerts;
+    rep.errors.extend(al.errors);
     let c = db.lock().unwrap();
-    rep.grouped = narrative::assign_pending(&c, &ignore).unwrap_or(0);
-    let _ = db::purge_old(&c);
     db::audit(&c, "système", "collecte", &format!("{} lues, {} nouvelles, {} hors sujet écartées, {} regroupées, {} erreurs", rep.fetched, rep.added, rep.filtered, rep.grouped, rep.errors.len()));
     rep
 }

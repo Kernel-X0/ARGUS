@@ -1,6 +1,6 @@
 //! F4 dashboard and F5 search, behind accounts, roles and an audit trail.
 
-use crate::{auth, collect, db, narrative};
+use crate::{alerts, auth, collect, db, narrative};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -442,6 +442,84 @@ async fn set_active(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>, J
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn alerts_state(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let ch = alerts::channels();
+    let c = app.db.lock().unwrap();
+    let mut st = c.prepare("SELECT id,kind,address,min_level,active FROM recipients ORDER BY kind,address").unwrap();
+    let list: Vec<Value> = st
+        .query_map([], |r| {
+            Ok(json!({ "id": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)?, "address": alerts::mask(&r.get::<_, String>(2)?),
+                       "min_level": r.get::<_, String>(3)?, "active": r.get::<_, i64>(4)? == 1 }))
+        })
+        .unwrap()
+        .flatten()
+        .collect();
+    let mut st = c.prepare("SELECT a.ts,a.rank,n.label FROM alert_log a JOIN narratives n ON n.id=a.narrative_id ORDER BY a.id DESC LIMIT 20").unwrap();
+    let recent: Vec<Value> = st.query_map([], |r| Ok(json!({ "ts": r.get::<_, i64>(0)?, "rank": r.get::<_, i64>(1)?, "label": r.get::<_, String>(2)? }))).unwrap().flatten().collect();
+    Ok(Json(json!({ "recipients": list, "recent": recent, "smtp": ch.smtp.is_some(), "sms": ch.sms.is_some(), "levels": alerts::LEVELS })))
+}
+
+#[derive(Deserialize)]
+struct NewRecipient {
+    kind: String,
+    address: String,
+    min_level: String,
+}
+
+async fn add_recipient(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewRecipient>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let addr = b.address.split_whitespace().collect::<String>();
+    match b.kind.as_str() {
+        "email" if alerts::valid_email(&addr) => {}
+        "email" => return Err(err(StatusCode::BAD_REQUEST, "adresse e-mail invalide")),
+        "sms" if alerts::valid_phone(&addr) => {}
+        "sms" => return Err(err(StatusCode::BAD_REQUEST, "numéro au format international : +237612345678")),
+        _ => return Err(err(StatusCode::BAD_REQUEST, "type inconnu")),
+    }
+    if !alerts::LEVELS.contains(&b.min_level.as_str()) {
+        return Err(err(StatusCode::BAD_REQUEST, "niveau inconnu"));
+    }
+    let c = app.db.lock().unwrap();
+    c.execute("INSERT INTO recipients(kind,address,min_level) VALUES (?1,?2,?3)", params![b.kind, addr, b.min_level])
+        .map_err(|_| err(StatusCode::CONFLICT, "destinataire déjà enregistré"))?;
+    db::audit(&c, &u.name, "destinataire d'alerte ajouté", &format!("{} {}", b.kind, alerts::mask(&addr)));
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn del_recipient(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let _ = c.execute("DELETE FROM recipients WHERE id=?1", params![id]);
+    db::audit(&c, &u.name, "destinataire d'alerte supprimé", &id.to_string());
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Sends a harmless test message to one recipient, to check the channel before a real alert.
+async fn test_recipient(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let (kind, addr): (String, String) = {
+        let c = app.db.lock().unwrap();
+        c.query_row("SELECT kind,address FROM recipients WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(|_| err(StatusCode::NOT_FOUND, "destinataire introuvable"))?
+    };
+    let ch = alerts::channels();
+    let res = match (kind.as_str(), &ch.smtp, &ch.sms) {
+        ("email", Some(s), _) => alerts::send_email(s, &addr, "[ARGUS] Message de test", "Message de test : la chaîne d'alerte e-mail fonctionne.").await,
+        ("email", None, _) => Err("e-mail non configuré (SMTP_HOST, SMTP_FROM)".to_string()),
+        ("sms", _, Some(s)) => alerts::send_sms(&app.http, s, &addr, "ARGUS: message de test, la chaine d'alerte SMS fonctionne.").await,
+        _ => Err("SMS non configuré (TWILIO_* ou SMS_WEBHOOK_URL)".to_string()),
+    };
+    {
+        let c = app.db.lock().unwrap();
+        db::audit(&c, &u.name, "test d'alerte", &format!("{kind} {} : {}", alerts::mask(&addr), if res.is_ok() { "ok" } else { "échec" }));
+    }
+    match res {
+        Ok(()) => Ok(Json(json!({ "ok": true }))),
+        Err(e) => Err(err(StatusCode::BAD_GATEWAY, &e)),
+    }
+}
+
 async fn audit_log(State(app): State<Ctx>, h: HeaderMap) -> Res {
     let _ = need(&app, &h, &["admin"])?;
     let c = app.db.lock().unwrap();
@@ -461,7 +539,7 @@ async fn collect_now(State(app): State<Ctx>, h: HeaderMap) -> Res {
         db::audit(&c, &u.name, "collecte manuelle", "");
     }
     let rep = collect::run_cycle(&app.db, &app.http).await;
-    Ok(Json(json!({ "fetched": rep.fetched, "added": rep.added, "filtered": rep.filtered, "grouped": rep.grouped, "errors": rep.errors })))
+    Ok(Json(json!({ "fetched": rep.fetched, "added": rep.added, "filtered": rep.filtered, "grouped": rep.grouped, "alerts": rep.alerts, "errors": rep.errors })))
 }
 
 fn asset(body: &'static str, mime: &'static str) -> Response {
@@ -495,6 +573,10 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/sources", post(add_source))
         .route("/api/sources/:id", delete(del_source))
         .route("/api/audit", get(audit_log))
+        .route("/api/alerts", get(alerts_state))
+        .route("/api/recipients", post(add_recipient))
+        .route("/api/recipients/:id", delete(del_recipient))
+        .route("/api/recipients/:id/test", post(test_recipient))
         .route("/api/users", get(list_users).post(create_user))
         .route("/api/users/:id/reset2fa", post(reset_2fa))
         .route("/api/users/:id/active", post(set_active))

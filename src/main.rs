@@ -1,3 +1,4 @@
+mod alerts;
 mod auth;
 mod collect;
 mod db;
@@ -16,6 +17,7 @@ const HELP: &str = "ARGUS — veille des récits et rumeurs publics
 
   argus adduser <nom> <admin|analyste|lecteur>   crée un compte (mot de passe : variable ARGUS_PASSWORD ou entrée standard)
   argus serve [--addr 127.0.0.1:8080] [--db argus.db] [--every 15] [--secure-cookie]
+  argus alerts [--db argus.db]                   évalue et envoie les alertes en attente (sans collecte)
   argus collect [--db argus.db] [--show-rejected]  un cycle de collecte puis arrêt (--show-rejected : titres écartés)
 
 Le premier compte doit être créé en ligne de commande ; la double authentification (TOTP) est obligatoire.";
@@ -53,6 +55,18 @@ async fn main() -> anyhow::Result<()> {
             let uri = auth::otpauth_uri(name, &secret);
             println!("Scannez ce QR code avec l'application :\n{}", auth::qr_terminal(&uri));
             println!("  (saisie manuelle : secret {secret})");
+        }
+        Some("alerts") => {
+            // Groups what is pending, then evaluates and sends the alerts, without collecting.
+            let conn = db::open(&dbpath)?;
+            let ign = std::collections::HashSet::new();
+            let _ = narrative::assign_pending(&conn, &ign);
+            let app = web::App::new(conn, false);
+            let o = alerts::run(&app.db, &app.http).await;
+            println!("{} alerte(s), {} envoi(s)", o.alerts, o.sent);
+            for e in o.errors {
+                println!("  ! {e}");
+            }
         }
         Some("health") => {
             // Used by the container health check: no curl in the image.

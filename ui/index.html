@@ -70,6 +70,14 @@
         <div class="note" id="conn"></div><div class="note" data-i="srcnote">Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont toujours interrogés pour chaque mot-clé.</div>
         <button id="collectnow" class="btn admin-only" data-i="collect">COLLECTER MAINTENANT</button><div id="cres" class="note"></div></div>
     </div>
+    <div class="panel admin-only" style="margin-top:14px"><div class="ptitle"><span data-i="alerttitle">ALERTES E-MAIL / SMS</span><span class="ph" id="achan"></span></div>
+      <div id="rlist"></div>
+      <form id="rform" class="inline"><select id="rk"><option value="email">e-mail</option><option value="sms">SMS</option></select>
+        <input id="ra" placeholder="adresse ou +237…" required>
+        <select id="rl"><option value="moyen">dès risque moyen</option><option value="élevé" selected>dès risque élevé</option><option value="propagation">propagation rapide seulement</option></select>
+        <button class="btn" data-i="add">AJOUTER</button></form>
+      <div class="note" data-i="anote">Une alerte part quand un récit non encore qualifié franchit le seuil du destinataire, puis seulement s'il s'aggrave ou après 12 h de silence. Message sans donnée personnelle : titre et compteurs.</div>
+      <div id="alog"></div></div>
   </section>
 
   <section id="v-users" class="view hidden">

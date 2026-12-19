@@ -25,6 +25,11 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
             narrative_id INTEGER REFERENCES narratives(id));
          CREATE INDEX IF NOT EXISTS posts_pub ON posts(published);
          CREATE INDEX IF NOT EXISTS posts_nar ON posts(narrative_id);
+         CREATE TABLE IF NOT EXISTS recipients(
+            id INTEGER PRIMARY KEY, kind TEXT NOT NULL, address TEXT NOT NULL, min_level TEXT NOT NULL DEFAULT 'élevé',
+            active INTEGER NOT NULL DEFAULT 1, UNIQUE(kind,address));
+         CREATE TABLE IF NOT EXISTS alert_log(id INTEGER PRIMARY KEY, narrative_id INTEGER NOT NULL, rank INTEGER NOT NULL, ts INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS alert_log_n ON alert_log(narrative_id);
          CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
