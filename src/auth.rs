@@ -63,6 +63,33 @@ pub fn otpauth_uri(user: &str, secret: &str) -> String {
     format!("otpauth://totp/ARGUS:{user}?secret={secret}&issuer=ARGUS&digits=6&period=30")
 }
 
+/// QR code of the enrolment link, as unicode blocks for a terminal.
+pub fn qr_terminal(uri: &str) -> String {
+    use qrcode::render::unicode;
+    qrcode::QrCode::new(uri.as_bytes())
+        .map(|c| c.render::<unicode::Dense1x2>().quiet_zone(true).dark_color(unicode::Dense1x2::Light).light_color(unicode::Dense1x2::Dark).build())
+        .unwrap_or_default()
+}
+
+/// QR code as an inline SVG for the web interface.
+pub fn qr_svg(uri: &str) -> String {
+    use qrcode::render::svg;
+    qrcode::QrCode::new(uri.as_bytes())
+        .map(|c| c.render::<svg::Color>().min_dimensions(220, 220).quiet_zone(true).dark_color(svg::Color("#02060c")).light_color(svg::Color("#e8f6ff")).build())
+        .unwrap_or_default()
+}
+
+/// A readable random password that satisfies the strength rule.
+pub fn generate_password() -> String {
+    const WORDS: &[&str] = &["aigle", "cedre", "fleuve", "savane", "baobab", "lagune", "falaise", "horizon", "balise", "phare", "sentier", "rivage", "granit", "ambre", "meteor", "canopee"];
+    let mut b = [0u8; 8];
+    OsRng.fill_bytes(&mut b);
+    let w = |i: usize| WORDS[b[i] as usize % WORDS.len()];
+    let mut cap = w(0).to_string();
+    cap[..1].make_ascii_uppercase();
+    format!("{cap}-{}-{}-{}{}", w(1), w(2), 10 + b[3] % 90, ["!", "#", "$", "%", "?"][b[4] as usize % 5])
+}
+
 pub fn new_token() -> String {
     let mut b = [0u8; 32];
     OsRng.fill_bytes(&mut b);
@@ -86,6 +113,21 @@ mod tests {
         assert!(verify_totp(&secret, "287082", 59));
         assert!(!verify_totp(&secret, "000000", 59));
         assert!(!verify_totp(&secret, "287082", 59 + 300));
+    }
+
+    #[test]
+    fn qr_codes_render() {
+        let uri = otpauth_uri("admin1", "JBSWY3DPEHPK3PXP");
+        assert!(qr_svg(&uri).contains("<svg"));
+        assert!(qr_terminal(&uri).lines().count() > 10);
+    }
+
+    #[test]
+    fn generated_passwords_pass_the_rule() {
+        for _ in 0..50 {
+            let p = generate_password();
+            assert!(strong_enough(&p).is_ok(), "{p}");
+        }
     }
 
     #[test]

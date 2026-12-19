@@ -6,7 +6,7 @@ const safeUrl = u => /^https?:\/\//i.test(u) ? esc(u) : "#";
 
 const I18N = {
   fr: { tagline: "VEILLE DES RÉCITS PUBLICS", user: "IDENTIFIANT", pass: "MOT DE PASSE", code: "CODE À 6 CHIFFRES", enter: "ACCÉDER", sub: "VEILLE // RÉCITS PUBLICS",
-    n_dash: "TABLEAU DE BORD", n_search: "RECHERCHE", n_config: "SOURCES", n_audit: "JOURNAL", out: "SORTIR", stories: "RÉCITS DU JOUR", pick: "Sélectionnez un récit.",
+    n_dash: "TABLEAU DE BORD", n_search: "RECHERCHE", n_config: "SOURCES", n_audit: "JOURNAL", n_users: "COMPTES", newuser: "NOUVEAU COMPTE", create: "CRÉER", unote: "Le mot de passe est généré et affiché une seule fois, avec le QR code de la double authentification.", scan: "Scannez avec FreeOTP, Aegis ou Google Authenticator", pwonce: "Mot de passe (affiché une seule fois)", reset: "NOUVEAU QR", off: "DÉSACTIVER", on: "RÉACTIVER", out: "SORTIR", stories: "RÉCITS DU JOUR", pick: "Sélectionnez un récit.",
     allplat: "Toutes plateformes", allreg: "Toutes régions", go: "LANCER", kwtitle: "MOTS-CLÉS SUIVIS", srctitle: "FLUX RSS SUPPLÉMENTAIRES", add: "AJOUTER",
     srcnote: "Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont interrogés pour chaque mot-clé.", collect: "COLLECTER MAINTENANT",
     kw: "mot-clé", k_posts: "PUBLICATIONS 24 H", k_nar: "RÉCITS ACTIFS", k_alert: "PROPAGATION RAPIDE", k_high: "RISQUE ÉLEVÉ", k_src: "SOURCES", last: "dernière collecte",
@@ -15,7 +15,7 @@ const I18N = {
     save: "ENREGISTRER", clear: "EFFACER", saved: "Enregistré", regions: "Régions citées", posts: "Publications", hourly: "Publications par heure (48 h)", noresults: "Aucun résultat", nonew: "Aucune donnée : lancez une collecte (onglet Sources).",
     nokey: "clé absente", collecting: "Collecte en cours…", ago: "il y a", min: "min", h: "h", d: "j", by: "par", refutation: "Communiqué officiel" },
   en: { tagline: "PUBLIC NARRATIVE MONITORING", user: "USER ID", pass: "PASSWORD", code: "6-DIGIT CODE", enter: "ENTER", sub: "WATCH // PUBLIC NARRATIVES",
-    n_dash: "DASHBOARD", n_search: "SEARCH", n_config: "SOURCES", n_audit: "AUDIT LOG", out: "LOG OUT", stories: "TODAY'S NARRATIVES", pick: "Select a narrative.",
+    n_dash: "DASHBOARD", n_search: "SEARCH", n_config: "SOURCES", n_audit: "AUDIT LOG", n_users: "ACCOUNTS", newuser: "NEW ACCOUNT", create: "CREATE", unote: "The password is generated and shown once, with the two-factor QR code.", scan: "Scan with FreeOTP, Aegis or Google Authenticator", pwonce: "Password (shown once)", reset: "NEW QR", off: "DISABLE", on: "ENABLE", out: "LOG OUT", stories: "TODAY'S NARRATIVES", pick: "Select a narrative.",
     allplat: "All platforms", allreg: "All regions", go: "RUN", kwtitle: "TRACKED KEYWORDS", srctitle: "EXTRA RSS FEEDS", add: "ADD",
     srcnote: "Official sources only: APIs and public feeds. Google News and GDELT are queried for every keyword.", collect: "COLLECT NOW",
     kw: "keyword", k_posts: "POSTS 24 H", k_nar: "ACTIVE NARRATIVES", k_alert: "FAST SPREAD", k_high: "HIGH RISK", k_src: "SOURCES", last: "last collection",
@@ -65,7 +65,7 @@ function showApp() {
 function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   $$(".view").forEach(s => s.classList.toggle("hidden", s.id !== "v-" + v));
-  if (v === "dash") loadDash(); if (v === "config") loadConfig(); if (v === "audit") loadAudit(); if (v === "search") { fillRegions(); }
+  if (v === "dash") loadDash(); if (v === "config") loadConfig(); if (v === "audit") loadAudit(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
@@ -128,6 +128,20 @@ async function loadConfig() {
   $$("#kws button").forEach(b => b.onclick = async () => { await api("/api/keywords/" + b.dataset.k, { method: "DELETE" }); loadConfig(); });
   $$("#srcs button").forEach(b => b.onclick = async () => { await api("/api/sources/" + b.dataset.s, { method: "DELETE" }); loadConfig(); });
 }
+function showEnrol(d) {
+  const t = T();
+  $("#enrol").innerHTML = `<div class="ptitle"><span>${esc(d.name)}</span></div>
+    ${d.password ? `<div class="note">${t.pwonce}</div><input readonly value="${esc(d.password)}" onclick="this.select()" style="width:100%">` : ""}
+    <div class="note">${t.scan}</div><div class="qr">${d.qr}</div><div class="note">secret : ${esc(d.secret)}</div>`;
+}
+async function loadUsers() {
+  const d = await api("/api/users"), t = T();
+  $("#ulist").innerHTML = d.users.map(u => `<div class="item"><span>${esc(u.name)} <small class="note">${esc(u.role)}${u.active ? "" : " · désactivé"}</small></span>
+    <span><button class="mini" data-r="${u.id}">${t.reset}</button> <button class="mini" data-a="${u.id}" data-on="${u.active ? 0 : 1}">${u.active ? t.off : t.on}</button></span></div>`).join("");
+  $$("#ulist [data-r]").forEach(b => b.onclick = async () => showEnrol(await api(`/api/users/${b.dataset.r}/reset2fa`, { method: "POST" })));
+  $$("#ulist [data-a]").forEach(b => b.onclick = async () => { try { await api(`/api/users/${b.dataset.a}/active`, { method: "POST", body: JSON.stringify({ active: b.dataset.on === "1" }) }); loadUsers(); } catch (e) { alert(e.message); } });
+}
+$("#uform").onsubmit = async e => { e.preventDefault(); try { showEnrol(await api("/api/users", { method: "POST", body: JSON.stringify({ name: $("#un").value, role: $("#ur").value }) })); $("#un").value = ""; loadUsers(); } catch (er) { alert(er.message); } };
 async function loadAudit() {
   const d = await api("/api/audit");
   $("#auditlist").innerHTML = d.entries.map(e => `<div class="log"><span>${new Date(e.ts * 1000).toLocaleString(lang)}</span><b>${esc(e.user)}</b><span>${esc(e.action)}</span><span>${esc(e.detail)}</span></div>`).join("");

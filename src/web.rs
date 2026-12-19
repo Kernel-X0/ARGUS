@@ -357,6 +357,91 @@ async fn del_source(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+struct NewUser {
+    name: String,
+    role: String,
+    password: Option<String>,
+}
+
+fn enrolment(name: &str, secret: &str) -> Value {
+    let uri = auth::otpauth_uri(name, secret);
+    json!({ "qr": auth::qr_svg(&uri), "secret": secret })
+}
+
+async fn list_users(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let mut st = c.prepare("SELECT id,name,role,active FROM users ORDER BY name").unwrap();
+    let rows: Vec<Value> = st
+        .query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "role": r.get::<_, String>(2)?, "active": r.get::<_, i64>(3)? == 1 })))
+        .unwrap()
+        .flatten()
+        .collect();
+    Ok(Json(json!({ "users": rows })))
+}
+
+/// The password and the QR code are returned once, here, and never stored in clear.
+async fn create_user(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewUser>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let name = b.name.trim();
+    if name.len() < 3 || name.len() > 40 || !name.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return Err(err(StatusCode::BAD_REQUEST, "identifiant de 3 à 40 caractères (lettres, chiffres, . _ -)"));
+    }
+    if !auth::ROLES.contains(&b.role.as_str()) {
+        return Err(err(StatusCode::BAD_REQUEST, "rôle inconnu"));
+    }
+    let password = b.password.filter(|p| !p.is_empty()).unwrap_or_else(auth::generate_password);
+    auth::strong_enough(&password).map_err(|m| err(StatusCode::BAD_REQUEST, m))?;
+    let secret = auth::new_totp_secret();
+    let hash = auth::hash_password(&password).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let c = app.db.lock().unwrap();
+    c.execute("INSERT INTO users(name,pass,role,totp,created) VALUES (?1,?2,?3,?4,?5)", params![name, hash, b.role, secret, db::now()])
+        .map_err(|_| err(StatusCode::CONFLICT, "cet identifiant existe déjà"))?;
+    db::audit(&c, &u.name, "compte créé", &format!("{name} ({})", b.role));
+    let mut out = enrolment(name, &secret);
+    out["password"] = json!(password);
+    out["name"] = json!(name);
+    Ok(Json(out))
+}
+
+async fn reset_2fa(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let secret = auth::new_totp_secret();
+    let c = app.db.lock().unwrap();
+    let name: String = c
+        .query_row("SELECT name FROM users WHERE id=?1", params![id], |r| r.get(0))
+        .map_err(|_| err(StatusCode::NOT_FOUND, "compte introuvable"))?;
+    let _ = c.execute("UPDATE users SET totp=?1 WHERE id=?2", params![secret, id]);
+    let _ = c.execute("DELETE FROM sessions WHERE user_id=?1", params![id]);
+    db::audit(&c, &u.name, "double authentification réinitialisée", &name);
+    let mut out = enrolment(&name, &secret);
+    out["name"] = json!(name);
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct Active {
+    active: bool,
+}
+
+async fn set_active(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<Active>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let name: String = c
+        .query_row("SELECT name FROM users WHERE id=?1", params![id], |r| r.get(0))
+        .map_err(|_| err(StatusCode::NOT_FOUND, "compte introuvable"))?;
+    if name == u.name && !b.active {
+        return Err(err(StatusCode::BAD_REQUEST, "vous ne pouvez pas désactiver votre propre compte"));
+    }
+    let _ = c.execute("UPDATE users SET active=?1 WHERE id=?2", params![b.active as i64, id]);
+    if !b.active {
+        let _ = c.execute("DELETE FROM sessions WHERE user_id=?1", params![id]);
+    }
+    db::audit(&c, &u.name, if b.active { "compte réactivé" } else { "compte désactivé" }, &name);
+    Ok(Json(json!({ "ok": true })))
+}
+
 async fn audit_log(State(app): State<Ctx>, h: HeaderMap) -> Res {
     let _ = need(&app, &h, &["admin"])?;
     let c = app.db.lock().unwrap();
@@ -410,6 +495,10 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/sources", post(add_source))
         .route("/api/sources/:id", delete(del_source))
         .route("/api/audit", get(audit_log))
+        .route("/api/users", get(list_users).post(create_user))
+        .route("/api/users/:id/reset2fa", post(reset_2fa))
+        .route("/api/users/:id/active", post(set_active))
+        .route("/healthz", get(|| async { "ok" }))
         .route("/api/collect", post(collect_now))
         .layer(axum::middleware::map_response(secure))
         .with_state(app)

@@ -30,6 +30,7 @@
       <button data-v="dash" class="on" data-i="n_dash">TABLEAU DE BORD</button>
       <button data-v="search" data-i="n_search">RECHERCHE</button>
       <button data-v="config" data-i="n_config" data-role="admin,analyste">SOURCES</button>
+      <button data-v="users" data-i="n_users" data-role="admin">COMPTES</button>
       <button data-v="audit" data-i="n_audit" data-role="admin">JOURNAL</button>
     </nav>
     <div class="who"><span id="clock"></span><span id="whoami"></span><button id="lang" class="mini">EN</button><button id="logout" class="mini" data-i="out">SORTIR</button></div>
@@ -68,6 +69,18 @@
         <form id="srcform" class="inline admin-only"><input id="srcname" placeholder="nom"><input id="srcurl" placeholder="https://…/rss"><button class="btn" data-i="add">AJOUTER</button></form>
         <div class="note" id="conn"></div><div class="note" data-i="srcnote">Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont toujours interrogés pour chaque mot-clé.</div>
         <button id="collectnow" class="btn admin-only" data-i="collect">COLLECTER MAINTENANT</button><div id="cres" class="note"></div></div>
+    </div>
+  </section>
+
+  <section id="v-users" class="view hidden">
+    <div class="cols two">
+      <div class="panel"><div class="ptitle" data-i="n_users">COMPTES</div><div id="ulist"></div></div>
+      <div class="panel"><div class="ptitle" data-i="newuser">NOUVEAU COMPTE</div>
+        <form id="uform" class="inline"><input id="un" placeholder="identifiant" required>
+          <select id="ur"><option value="analyste">analyste</option><option value="lecteur">lecteur</option><option value="admin">admin</option></select>
+          <button class="btn" data-i="create">CRÉER</button></form>
+        <div class="note" data-i="unote">Le mot de passe est généré et affiché une seule fois, avec le QR code de la double authentification.</div>
+        <div id="enrol"></div></div>
     </div>
   </section>
 

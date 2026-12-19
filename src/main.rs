@@ -49,9 +49,25 @@ async fn main() -> anyhow::Result<()> {
             )?;
             db::audit(&conn, "système", "compte créé", &format!("{name} ({role})"));
             println!("Compte « {name} » créé ({role}).");
-            println!("Double authentification : ajoutez ce secret dans une application TOTP (FreeOTP, Aegis, Google Authenticator…)");
-            println!("  secret : {secret}");
-            println!("  lien   : {}", auth::otpauth_uri(name, &secret));
+            println!("Double authentification : scannez le QR code avec une application TOTP (FreeOTP, Aegis, Google Authenticator…)");
+            let uri = auth::otpauth_uri(name, &secret);
+            println!("Scannez ce QR code avec l'application :\n{}", auth::qr_terminal(&uri));
+            println!("  (saisie manuelle : secret {secret})");
+        }
+        Some("health") => {
+            // Used by the container health check: no curl in the image.
+            use std::io::{Read as _, Write as _};
+            let addr = arg(&args, "--addr").unwrap_or_else(|| "127.0.0.1:8080".into());
+            let ok = std::net::TcpStream::connect_timeout(&addr.parse()?, std::time::Duration::from_secs(3))
+                .and_then(|mut c| {
+                    c.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
+                    c.write_all(b"GET /healthz HTTP/1.0\r\n\r\n")?;
+                    let mut r = String::new();
+                    c.read_to_string(&mut r)?;
+                    Ok(r.starts_with("HTTP/1.0 200") || r.starts_with("HTTP/1.1 200"))
+                })
+                .unwrap_or(false);
+            std::process::exit(if ok { 0 } else { 1 });
         }
         Some("collect") => {
             let conn = db::open(&dbpath)?;

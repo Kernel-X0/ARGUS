@@ -1,0 +1,12 @@
+# HTTPS reverse proxy. Certificates are obtained and renewed automatically.
+#  - Public domain (DNS points here, ports 80/443 reachable): Let's Encrypt, nothing else to set.
+#  - Intranet name or IP without public DNS: set TLS_DIRECTIVE="tls internal" (private local CA).
+{$DOMAIN:localhost} {
+	{$TLS_DIRECTIVE:}
+	encode zstd gzip
+	reverse_proxy argus:8080
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
