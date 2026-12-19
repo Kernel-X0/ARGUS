@@ -1,0 +1,415 @@
+//! F4 dashboard and F5 search, behind accounts, roles and an audit trail.
+
+use crate::{auth, collect, db, narrative};
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use rusqlite::{params, params_from_iter, types::Value as Sql, Connection, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub struct App {
+    pub db: Mutex<Connection>,
+    pub http: reqwest::Client,
+    pub secure_cookie: bool,
+    attempts: Mutex<HashMap<String, (u32, Instant)>>,
+}
+
+impl App {
+    pub fn new(db: Connection, secure_cookie: bool) -> Self {
+        Self { db: Mutex::new(db), http: collect::client(), secure_cookie, attempts: Mutex::new(HashMap::new()) }
+    }
+}
+
+pub struct User {
+    name: String,
+    role: String,
+}
+
+type Ctx = Arc<App>;
+type Res = Result<Json<Value>, (StatusCode, Json<Value>)>;
+
+fn err(code: StatusCode, msg: &str) -> (StatusCode, Json<Value>) {
+    (code, Json(json!({ "error": msg })))
+}
+
+fn cookie_token(h: &HeaderMap) -> Option<String> {
+    let c = h.get(header::COOKIE)?.to_str().ok()?;
+    c.split(';').filter_map(|p| p.trim().strip_prefix("argus_session=")).next().map(str::to_string)
+}
+
+fn user_of(app: &App, h: &HeaderMap) -> Result<User, (StatusCode, Json<Value>)> {
+    let tok = cookie_token(h).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "connexion requise"))?;
+    let c = app.db.lock().unwrap();
+    c.query_row(
+        "SELECT u.id,u.name,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?1 AND s.expires>?2 AND u.active=1",
+        params![auth::token_hash(&tok), db::now()],
+        |r| Ok(User { name: r.get(1)?, role: r.get(2)? }),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "session expirée"))
+}
+
+fn need(app: &App, h: &HeaderMap, roles: &[&str]) -> Result<User, (StatusCode, Json<Value>)> {
+    let u = user_of(app, h)?;
+    if roles.contains(&u.role.as_str()) {
+        Ok(u)
+    } else {
+        let c = app.db.lock().unwrap();
+        db::audit(&c, &u.name, "refus", &format!("droits insuffisants ({})", u.role));
+        Err(err(StatusCode::FORBIDDEN, "droits insuffisants"))
+    }
+}
+
+#[derive(Deserialize)]
+struct Login {
+    user: String,
+    password: String,
+    code: String,
+}
+
+async fn login(State(app): State<Ctx>, Json(b): Json<Login>) -> Result<Response, (StatusCode, Json<Value>)> {
+    let key = b.user.to_lowercase();
+    {
+        let mut a = app.attempts.lock().unwrap();
+        if let Some((n, since)) = a.get(&key) {
+            if *n >= 5 && since.elapsed() < Duration::from_secs(300) {
+                return Err(err(StatusCode::TOO_MANY_REQUESTS, "trop d'essais, réessayez dans 5 minutes"));
+            }
+            if since.elapsed() >= Duration::from_secs(300) {
+                a.remove(&key);
+            }
+        }
+    }
+    let row = {
+        let c = app.db.lock().unwrap();
+        c.query_row("SELECT id,pass,role,totp,name FROM users WHERE name=?1 AND active=1", params![b.user.trim()], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
+        })
+        .optional()
+        .ok()
+        .flatten()
+    };
+    // The same work is done whether or not the account exists, and one message covers every failure.
+    let dummy = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHRzb21lc2FsdA$Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYg";
+    let (ok, id, role, name) = match &row {
+        Some((id, pass, role, totp, name)) => {
+            let p = auth::verify_password(&b.password, pass);
+            let t = auth::verify_totp(totp, &b.code, db::now() as u64);
+            (p && t, *id, role.clone(), name.clone())
+        }
+        None => {
+            let _ = auth::verify_password(&b.password, dummy);
+            (false, 0, String::new(), String::new())
+        }
+    };
+    if !ok {
+        let mut a = app.attempts.lock().unwrap();
+        let e = a.entry(key).or_insert((0, Instant::now()));
+        e.0 += 1;
+        let c = app.db.lock().unwrap();
+        db::audit(&c, b.user.trim(), "connexion refusée", "");
+        return Err(err(StatusCode::UNAUTHORIZED, "identifiants ou code invalides"));
+    }
+    app.attempts.lock().unwrap().remove(&b.user.to_lowercase());
+    let token = auth::new_token();
+    {
+        let c = app.db.lock().unwrap();
+        let _ = c.execute("DELETE FROM sessions WHERE expires < ?1", params![db::now()]);
+        let _ = c.execute("INSERT INTO sessions(token_hash,user_id,expires) VALUES (?1,?2,?3)", params![auth::token_hash(&token), id, db::now() + 8 * 3600]);
+        db::audit(&c, &name, "connexion", &role);
+    }
+    let cookie = format!("argus_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800{}", if app.secure_cookie { "; Secure" } else { "" });
+    let mut resp = Json(json!({ "user": name, "role": role })).into_response();
+    resp.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
+    Ok(resp)
+}
+
+async fn logout(State(app): State<Ctx>, h: HeaderMap) -> Response {
+    if let Some(t) = cookie_token(&h) {
+        let c = app.db.lock().unwrap();
+        let _ = c.execute("DELETE FROM sessions WHERE token_hash=?1", params![auth::token_hash(&t)]);
+    }
+    let mut r = Json(json!({ "ok": true })).into_response();
+    r.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static("argus_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"));
+    r
+}
+
+async fn me(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let u = user_of(&app, &h)?;
+    Ok(Json(json!({ "user": u.name, "role": u.role })))
+}
+
+async fn overview(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = user_of(&app, &h)?;
+    let c = app.db.lock().unwrap();
+    let list = narrative::overview(&c).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let now = db::now();
+    let posts24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1", params![now - 86400], |r| r.get(0)).unwrap_or(0);
+    let sources: i64 = c.query_row("SELECT COUNT(DISTINCT source) FROM posts WHERE published>=?1", params![now - 86400], |r| r.get(0)).unwrap_or(0);
+    let last: Option<i64> = c.query_row("SELECT MAX(fetched) FROM posts", [], |r| r.get(0)).ok().flatten();
+    let alerts = list.iter().filter(|n| n["propagating"] == true).count();
+    let high = list.iter().filter(|n| n["risk"] == "élevé").count();
+    Ok(Json(json!({
+        "kpi": { "posts24": posts24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
+        "narratives": list,
+    })))
+}
+
+async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let c = app.db.lock().unwrap();
+    let n = c
+        .query_row("SELECT id,label,status,note,qualified_by,qualified_at,refutation_url FROM narratives WHERE id=?1", params![id], |r| {
+            Ok(json!({ "id": r.get::<_, i64>(0)?, "label": r.get::<_, String>(1)?, "status": r.get::<_, Option<String>>(2)?, "note": r.get::<_, Option<String>>(3)?,
+                       "qualified_by": r.get::<_, Option<String>>(4)?, "qualified_at": r.get::<_, Option<i64>>(5)?, "refutation_url": r.get::<_, Option<String>>(6)? }))
+        })
+        .optional()
+        .ok()
+        .flatten()
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "récit introuvable"))?;
+    let mut st = c.prepare("SELECT title,url,source,platform,region,published FROM posts WHERE narrative_id=?1 ORDER BY published DESC LIMIT 100").unwrap();
+    let posts: Vec<Value> = st
+        .query_map(params![id], |r| {
+            Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?,
+                       "platform": r.get::<_, String>(3)?, "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)? }))
+        })
+        .unwrap()
+        .flatten()
+        .collect();
+    let now = db::now();
+    let mut hourly = vec![0i64; 48];
+    let mut st = c.prepare("SELECT (?1-published)/3600, COUNT(*) FROM posts WHERE narrative_id=?2 AND published>=?1-172800 GROUP BY 1").unwrap();
+    for (b, n) in st.query_map(params![now, id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).unwrap().flatten() {
+        if (0..48).contains(&b) {
+            hourly[47 - b as usize] = n;
+        }
+    }
+    let regions: Vec<Value> = {
+        let mut st = c.prepare("SELECT region, COUNT(*) FROM posts WHERE narrative_id=?1 AND region IS NOT NULL GROUP BY region ORDER BY 2 DESC").unwrap();
+        st.query_map(params![id], |r| Ok(json!({ "region": r.get::<_, String>(0)?, "n": r.get::<_, i64>(1)? }))).unwrap().flatten().collect()
+    };
+    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions })))
+}
+
+#[derive(Deserialize)]
+struct Qualify {
+    status: Option<String>,
+    note: Option<String>,
+    refutation_url: Option<String>,
+}
+
+const STATUSES: &[&str] = &["vrai", "faux", "trompeur", "a_verifier"];
+
+async fn qualify(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<Qualify>) -> Res {
+    let u = need(&app, &h, &["admin", "analyste"])?;
+    let status = b.status.filter(|s| !s.is_empty());
+    if let Some(s) = &status {
+        if !STATUSES.contains(&s.as_str()) {
+            return Err(err(StatusCode::BAD_REQUEST, "statut inconnu"));
+        }
+    }
+    let url = b.refutation_url.filter(|s| !s.trim().is_empty());
+    if let Some(l) = &url {
+        if !(l.starts_with("https://") || l.starts_with("http://")) {
+            return Err(err(StatusCode::BAD_REQUEST, "le lien du communiqué doit commencer par http(s)://"));
+        }
+    }
+    let note: String = b.note.unwrap_or_default().chars().take(2000).collect();
+    let c = app.db.lock().unwrap();
+    let n = c
+        .execute(
+            "UPDATE narratives SET status=?1, note=?2, refutation_url=?3, qualified_by=?4, qualified_at=?5 WHERE id=?6",
+            params![status, note, url, u.name, db::now(), id],
+        )
+        .unwrap_or(0);
+    if n == 0 {
+        return Err(err(StatusCode::NOT_FOUND, "récit introuvable"));
+    }
+    db::audit(&c, &u.name, "qualification", &format!("récit {id} : {}", status.as_deref().unwrap_or("effacé")));
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct SearchQ {
+    q: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    platform: Option<String>,
+    region: Option<String>,
+}
+
+fn day(s: &str, end: bool) -> Option<i64> {
+    let d = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()?;
+    let t = if end { d.and_hms_opt(23, 59, 59)? } else { d.and_hms_opt(0, 0, 0)? };
+    Some(t.and_utc().timestamp())
+}
+
+async fn search(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<SearchQ>) -> Res {
+    let u = user_of(&app, &h)?;
+    let mut sql = String::from("SELECT p.title,p.url,p.source,p.platform,p.region,p.published,p.narrative_id FROM posts p WHERE 1=1");
+    let mut args: Vec<Sql> = Vec::new();
+    if let Some(t) = q.q.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        let like = format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+        sql += " AND (p.title LIKE ? ESCAPE '\\' OR p.summary LIKE ? ESCAPE '\\')";
+        args.push(Sql::Text(like.clone()));
+        args.push(Sql::Text(like));
+    }
+    if let Some(t) = q.from.as_deref().and_then(|d| day(d, false)) {
+        sql += " AND p.published >= ?";
+        args.push(Sql::Integer(t));
+    }
+    if let Some(t) = q.to.as_deref().and_then(|d| day(d, true)) {
+        sql += " AND p.published <= ?";
+        args.push(Sql::Integer(t));
+    }
+    for (col, v) in [("platform", &q.platform), ("region", &q.region)] {
+        if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
+            sql += &format!(" AND p.{col} = ?");
+            args.push(Sql::Text(v.to_string()));
+        }
+    }
+    sql += " ORDER BY p.published DESC LIMIT 200";
+    let c = app.db.lock().unwrap();
+    let mut st = c.prepare(&sql).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let rows: Vec<Value> = st
+        .query_map(params_from_iter(args), |r| {
+            Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
+                       "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "narrative_id": r.get::<_, Option<i64>>(6)? }))
+        })
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
+        .flatten()
+        .collect();
+    db::audit(&c, &u.name, "recherche", q.q.as_deref().unwrap_or(""));
+    Ok(Json(json!({ "results": rows })))
+}
+
+async fn list_keywords(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin", "analyste"])?;
+    let c = app.db.lock().unwrap();
+    let mut st = c.prepare("SELECT id,term,active FROM keywords ORDER BY term").unwrap();
+    let k: Vec<Value> = st.query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "term": r.get::<_, String>(1)?, "active": r.get::<_, i64>(2)? == 1 }))).unwrap().flatten().collect();
+    let mut st = c.prepare("SELECT id,name,kind,url,active FROM sources ORDER BY name").unwrap();
+    let s: Vec<Value> = st
+        .query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "kind": r.get::<_, String>(2)?, "url": r.get::<_, String>(3)?, "active": r.get::<_, i64>(4)? == 1 })))
+        .unwrap()
+        .flatten()
+        .collect();
+    Ok(Json(json!({ "keywords": k, "sources": s })))
+}
+
+#[derive(Deserialize)]
+struct NewKeyword {
+    term: String,
+}
+
+async fn add_keyword(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewKeyword>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let t = b.term.trim();
+    if t.len() < 3 || t.len() > 80 {
+        return Err(err(StatusCode::BAD_REQUEST, "mot-clé de 3 à 80 caractères"));
+    }
+    let c = app.db.lock().unwrap();
+    let _ = c.execute("INSERT OR IGNORE INTO keywords(term) VALUES (?1)", params![t]);
+    db::audit(&c, &u.name, "mot-clé ajouté", t);
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn del_keyword(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let _ = c.execute("DELETE FROM keywords WHERE id=?1", params![id]);
+    db::audit(&c, &u.name, "mot-clé supprimé", &id.to_string());
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct NewSource {
+    name: String,
+    url: String,
+}
+
+async fn add_source(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewSource>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let (name, url) = (b.name.trim(), b.url.trim());
+    if name.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(err(StatusCode::BAD_REQUEST, "nom et adresse du flux (http/https) requis"));
+    }
+    let c = app.db.lock().unwrap();
+    let _ = c.execute("INSERT OR IGNORE INTO sources(name,kind,url) VALUES (?1,'rss',?2)", params![name, url]);
+    db::audit(&c, &u.name, "source ajoutée", url);
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn del_source(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let _ = c.execute("DELETE FROM sources WHERE id=?1", params![id]);
+    db::audit(&c, &u.name, "source supprimée", &id.to_string());
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn audit_log(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let mut st = c.prepare("SELECT ts,user,action,detail FROM audit ORDER BY id DESC LIMIT 300").unwrap();
+    let rows: Vec<Value> = st
+        .query_map([], |r| Ok(json!({ "ts": r.get::<_, i64>(0)?, "user": r.get::<_, String>(1)?, "action": r.get::<_, String>(2)?, "detail": r.get::<_, String>(3)? })))
+        .unwrap()
+        .flatten()
+        .collect();
+    Ok(Json(json!({ "entries": rows })))
+}
+
+async fn collect_now(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    {
+        let c = app.db.lock().unwrap();
+        db::audit(&c, &u.name, "collecte manuelle", "");
+    }
+    let rep = collect::run_cycle(&app.db, &app.http).await;
+    Ok(Json(json!({ "fetched": rep.fetched, "added": rep.added, "grouped": rep.grouped, "errors": rep.errors })))
+}
+
+fn asset(body: &'static str, mime: &'static str) -> Response {
+    ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], body).into_response()
+}
+
+async fn secure(mut resp: Response) -> Response {
+    let h = resp.headers_mut();
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.insert("content-security-policy", HeaderValue::from_static("default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"));
+    resp
+}
+
+pub fn router(app: Ctx) -> Router {
+    Router::new()
+        .route("/", get(|| async { asset(include_str!("../ui/index.html"), "text/html; charset=utf-8") }))
+        .route("/app.js", get(|| async { asset(include_str!("../ui/app.js"), "text/javascript; charset=utf-8") }))
+        .route("/style.css", get(|| async { asset(include_str!("../ui/style.css"), "text/css; charset=utf-8") }))
+        .route("/api/login", post(login))
+        .route("/api/logout", post(logout))
+        .route("/api/me", get(me))
+        .route("/api/overview", get(overview))
+        .route("/api/narrative/:id", get(narrative_detail))
+        .route("/api/narrative/:id/qualify", post(qualify))
+        .route("/api/search", get(search))
+        .route("/api/config", get(list_keywords))
+        .route("/api/keywords", post(add_keyword))
+        .route("/api/keywords/:id", delete(del_keyword))
+        .route("/api/sources", post(add_source))
+        .route("/api/sources/:id", delete(del_source))
+        .route("/api/audit", get(audit_log))
+        .route("/api/collect", post(collect_now))
+        .layer(axum::middleware::map_response(secure))
+        .with_state(app)
+}

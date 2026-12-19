@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARGUS // Veille des récits</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="grid-bg"></div><div class="scan"></div>
+
+<section id="login" class="center hidden">
+  <form id="loginForm" class="frame login" autocomplete="off">
+    <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+    <div class="logo">ARGUS</div>
+    <div class="tag" data-i="tagline">VEILLE DES RÉCITS PUBLICS</div>
+    <label><span data-i="user">IDENTIFIANT</span><input id="lu" required autofocus></label>
+    <label><span data-i="pass">MOT DE PASSE</span><input id="lp" type="password" required></label>
+    <label><span data-i="code">CODE À 6 CHIFFRES</span><input id="lc" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+    <button class="btn" type="submit" data-i="enter">ACCÉDER</button>
+    <div id="lerr" class="err"></div>
+    <div class="foot">ACCÈS RÉSERVÉ · TOUTE ACTION EST JOURNALISÉE</div>
+  </form>
+</section>
+
+<main id="app" class="hidden">
+  <header class="top">
+    <div class="brand"><span class="radar"></span><b>ARGUS</b><i data-i="sub">VEILLE // RÉCITS PUBLICS</i></div>
+    <nav id="nav">
+      <button data-v="dash" class="on" data-i="n_dash">TABLEAU DE BORD</button>
+      <button data-v="search" data-i="n_search">RECHERCHE</button>
+      <button data-v="config" data-i="n_config" data-role="admin,analyste">SOURCES</button>
+      <button data-v="audit" data-i="n_audit" data-role="admin">JOURNAL</button>
+    </nav>
+    <div class="who"><span id="clock"></span><span id="whoami"></span><button id="lang" class="mini">EN</button><button id="logout" class="mini" data-i="out">SORTIR</button></div>
+  </header>
+
+  <section id="v-dash" class="view">
+    <div class="kpis" id="kpis"></div>
+    <div class="cols">
+      <div class="panel">
+        <div class="ptitle"><span data-i="stories">RÉCITS DU JOUR</span><span class="ph" id="refreshed"></span></div>
+        <div id="list" class="list"></div>
+      </div>
+      <aside class="panel side" id="detail"><div class="empty" data-i="pick">Sélectionnez un récit.</div></aside>
+    </div>
+  </section>
+
+  <section id="v-search" class="view hidden">
+    <div class="panel">
+      <div class="ptitle" data-i="n_search">RECHERCHE</div>
+      <form id="sform" class="filters">
+        <input id="sq" data-ph="kw" placeholder="mot-clé">
+        <input id="sfrom" type="date"><input id="sto" type="date">
+        <select id="splat"><option value="" data-i="allplat">Toutes plateformes</option><option>presse</option><option>rss</option></select>
+        <select id="sreg"><option value="" data-i="allreg">Toutes régions</option></select>
+        <button class="btn" data-i="go">LANCER</button>
+      </form>
+      <div id="sres" class="list"></div>
+    </div>
+  </section>
+
+  <section id="v-config" class="view hidden">
+    <div class="cols two">
+      <div class="panel"><div class="ptitle" data-i="kwtitle">MOTS-CLÉS SUIVIS</div><div id="kws"></div>
+        <form id="kwform" class="inline admin-only"><input id="kwnew" placeholder="ex. armée camerounaise"><button class="btn" data-i="add">AJOUTER</button></form></div>
+      <div class="panel"><div class="ptitle" data-i="srctitle">FLUX RSS SUPPLÉMENTAIRES</div><div id="srcs"></div>
+        <form id="srcform" class="inline admin-only"><input id="srcname" placeholder="nom"><input id="srcurl" placeholder="https://…/rss"><button class="btn" data-i="add">AJOUTER</button></form>
+        <div class="note" data-i="srcnote">Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont toujours interrogés pour chaque mot-clé.</div>
+        <button id="collectnow" class="btn admin-only" data-i="collect">COLLECTER MAINTENANT</button><div id="cres" class="note"></div></div>
+    </div>
+  </section>
+
+  <section id="v-audit" class="view hidden"><div class="panel"><div class="ptitle" data-i="n_audit">JOURNAL</div><div id="auditlist" class="list"></div></div></section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

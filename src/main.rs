@@ -1,0 +1,89 @@
+mod auth;
+mod collect;
+mod db;
+mod narrative;
+mod nlp;
+mod web;
+
+use std::io::Read;
+use std::sync::Arc;
+
+fn arg(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+const HELP: &str = "ARGUS — veille des récits et rumeurs publics
+
+  argus adduser <nom> <admin|analyste|lecteur>   crée un compte (mot de passe : variable ARGUS_PASSWORD ou entrée standard)
+  argus serve [--addr 127.0.0.1:8080] [--db argus.db] [--every 15] [--secure-cookie]
+  argus collect [--db argus.db]                  un cycle de collecte puis arrêt
+
+Le premier compte doit être créé en ligne de commande ; la double authentification (TOTP) est obligatoire.";
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let dbpath = arg(&args, "--db").unwrap_or_else(|| "argus.db".into());
+    match args.first().map(String::as_str) {
+        Some("adduser") => {
+            let (Some(name), Some(role)) = (args.get(1), args.get(2)) else { anyhow::bail!("{HELP}") };
+            if !auth::ROLES.contains(&role.as_str()) {
+                anyhow::bail!("rôle inconnu : {role} (admin, analyste ou lecteur)");
+            }
+            let pw = match std::env::var("ARGUS_PASSWORD") {
+                Ok(p) => p,
+                Err(_) => {
+                    let mut s = String::new();
+                    std::io::stdin().read_to_string(&mut s)?;
+                    s.trim_end_matches(['\n', '\r']).to_string()
+                }
+            };
+            if let Err(why) = auth::strong_enough(&pw) {
+                anyhow::bail!("mot de passe trop faible : {why}");
+            }
+            let conn = db::open(&dbpath)?;
+            let secret = auth::new_totp_secret();
+            conn.execute(
+                "INSERT INTO users(name,pass,role,totp,created) VALUES (?1,?2,?3,?4,?5)",
+                rusqlite::params![name, auth::hash_password(&pw)?, role, secret, db::now()],
+            )?;
+            db::audit(&conn, "système", "compte créé", &format!("{name} ({role})"));
+            println!("Compte « {name} » créé ({role}).");
+            println!("Double authentification : ajoutez ce secret dans une application TOTP (FreeOTP, Aegis, Google Authenticator…)");
+            println!("  secret : {secret}");
+            println!("  lien   : {}", auth::otpauth_uri(name, &secret));
+        }
+        Some("collect") => {
+            let conn = db::open(&dbpath)?;
+            let app = web::App::new(conn, false);
+            let r = collect::run_cycle(&app.db, &app.http).await;
+            println!("{} lues, {} nouvelles, {} regroupées", r.fetched, r.added, r.grouped);
+            for e in r.errors {
+                println!("  ! {e}");
+            }
+        }
+        Some("serve") => {
+            let addr = arg(&args, "--addr").unwrap_or_else(|| "127.0.0.1:8080".into());
+            let every: u64 = arg(&args, "--every").and_then(|v| v.parse().ok()).unwrap_or(15).max(1);
+            let app = Arc::new(web::App::new(db::open(&dbpath)?, args.iter().any(|a| a == "--secure-cookie")));
+            let bg = app.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(every * 60));
+                loop {
+                    tick.tick().await;
+                    let r = collect::run_cycle(&bg.db, &bg.http).await;
+                    eprintln!("collecte : {} lues, {} nouvelles, {} regroupées, {} erreurs", r.fetched, r.added, r.grouped, r.errors.len());
+                }
+            });
+            let listener = tokio::net::TcpListener::bind(&addr).await?;
+            eprintln!("ARGUS en ligne sur http://{addr}  (collecte toutes les {every} min)");
+            if !addr.starts_with("127.") && !addr.starts_with("localhost") {
+                eprintln!("attention : exposé hors de cette machine — placez-le derrière HTTPS (proxy inverse) et utilisez --secure-cookie");
+            }
+            axum::serve(listener, web::router(app)).with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; }).await?;
+        }
+        _ => println!("{HELP}"),
+    }
+    Ok(())
+}
