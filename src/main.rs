@@ -29,8 +29,32 @@ const HELP: &str = "ARGUS — veille des récits et rumeurs publics
 
 Le premier compte doit être créé en ligne de commande ; la double authentification (TOTP) est obligatoire.";
 
+/// Loads KEY=VALUE lines from `.env` (or the file named by ARGUS_ENV_FILE) without overriding variables
+/// that are already set. Lets SMTP, SMS and API keys live in one file kept out of git.
+fn load_env_file() {
+    let path = std::env::var("ARGUS_ENV_FILE").unwrap_or_else(|_| ".env".into());
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let mut n = 0;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let v = v.trim();
+        let v = if v.starts_with(['"', '\'']) { v.trim_matches(|c| c == '"' || c == '\'') } else { v.split(" #").next().unwrap_or("").trim() };
+        let k = k.trim().trim_start_matches("export ");
+        if !k.is_empty() && !v.is_empty() && std::env::var_os(k).is_none() {
+            std::env::set_var(k, v);
+            n += 1;
+        }
+    }
+    eprintln!("configuration : {n} variable(s) lue(s) dans {path}");
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    load_env_file();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dbpath = arg(&args, "--db").unwrap_or_else(|| "argus.db".into());
     if matches!(args.first().map(String::as_str), Some("serve" | "collect" | "alerts" | "regroup")) {

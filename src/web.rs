@@ -782,6 +782,23 @@ async fn collect_now(State(app): State<Ctx>, h: HeaderMap) -> Res {
     Ok(Json(json!({ "fetched": rep.fetched, "added": rep.added, "filtered": rep.filtered, "grouped": rep.grouped, "alerts": rep.alerts, "errors": rep.errors })))
 }
 
+const FONTS: &[(&str, &[u8])] = &[
+    ("chakra-petch-600.woff2", include_bytes!("../ui/fonts/chakra-petch-600.woff2")),
+    ("chakra-petch-700.woff2", include_bytes!("../ui/fonts/chakra-petch-700.woff2")),
+    ("inter-400.woff2", include_bytes!("../ui/fonts/inter-400.woff2")),
+    ("inter-600.woff2", include_bytes!("../ui/fonts/inter-600.woff2")),
+    ("jetbrains-mono-400.woff2", include_bytes!("../ui/fonts/jetbrains-mono-400.woff2")),
+    ("jetbrains-mono-600.woff2", include_bytes!("../ui/fonts/jetbrains-mono-600.woff2")),
+    ("jetbrains-mono-700.woff2", include_bytes!("../ui/fonts/jetbrains-mono-700.woff2")),
+];
+
+async fn font(Path(name): Path<String>) -> Response {
+    match FONTS.iter().find(|(n, _)| *n == name) {
+        Some((_, bytes)) => ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=604800, immutable")], *bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 fn asset(body: &'static str, mime: &'static str) -> Response {
     ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache")], body).into_response()
 }
@@ -799,6 +816,7 @@ pub fn router(app: Ctx) -> Router {
     Router::new()
         .route("/", get(|| async { asset(include_str!("../ui/index.html"), "text/html; charset=utf-8") }))
         .route("/map.js", get(|| async { asset(include_str!("../ui/map.js"), "text/javascript; charset=utf-8") }))
+        .route("/fonts/:name", get(font))
         .route("/app.js", get(|| async { asset(include_str!("../ui/app.js"), "text/javascript; charset=utf-8") }))
         .route("/style.css", get(|| async { asset(include_str!("../ui/style.css"), "text/css; charset=utf-8") }))
         .route("/api/login", post(login))

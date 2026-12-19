@@ -1,0 +1,5 @@
+Polices embarquées (licence SIL Open Font License 1.1, https://openfontlicense.org) :
+- Chakra Petch — Copyright 2018 The Chakra Petch Project Authors
+- Inter — Copyright 2016 The Inter Project Authors
+- JetBrains Mono — Copyright 2020 The JetBrains Mono Project Authors
+Fichiers au format WOFF2 (sous-ensemble latin) issus de Fontsource.
