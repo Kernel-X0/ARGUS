@@ -10,62 +10,52 @@
 <div class="bg"></div>
 
 <section id="login" class="center hidden">
-  <div class="login-wrap">
-    <div class="login-art" aria-hidden="true">
-      <svg viewBox="0 0 400 400" class="rings"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2de2e6"/><stop offset="1" stop-color="#3b8bff"/></linearGradient></defs>
-        <circle cx="200" cy="200" r="60" fill="none" stroke="url(#g1)" stroke-width="2"/><circle cx="200" cy="200" r="110" fill="none" stroke="#3b8bff" stroke-opacity=".35"/>
-        <circle cx="200" cy="200" r="160" fill="none" stroke="#3b8bff" stroke-opacity=".2" stroke-dasharray="3 9"/><circle cx="200" cy="200" r="195" fill="none" stroke="#8b6cff" stroke-opacity=".25"/>
-        <path d="M200 200 L200 40 A160 160 0 0 1 338 120Z" fill="url(#g1)" opacity=".16" class="sweep"/>
-        <circle cx="200" cy="200" r="6" fill="#2de2e6"/><circle cx="288" cy="132" r="5" fill="#ff5470"/><circle cx="130" cy="262" r="4" fill="#ffb020"/><circle cx="262" cy="288" r="3.5" fill="#2ee6a0"/></svg>
-      <div class="art-text"><b>Voir les récits avant qu'ils ne s'installent.</b><span>Veille des publications publiques, regroupées en récits, avec alertes et démentis.</span></div>
-    </div>
-    <form id="loginForm" class="login" autocomplete="off">
-      <div class="mark"><span class="eye"></span><b>ARGUS</b></div>
-      <h1 data-i="tagline">Veille des récits publics</h1>
-      <label><span data-i="user">Identifiant</span><input id="lu" required autofocus></label>
-      <label><span data-i="pass">Mot de passe</span><input id="lp" type="password" required></label>
-      <label><span data-i="code">Code à 6 chiffres</span><input id="lc" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
-      <button class="btn primary" type="submit" data-i="enter">Accéder</button>
-      <div id="lerr" class="err"></div>
-      <div class="foot">Accès réservé. Chaque action est journalisée.</div>
-    </form>
-  </div>
+  <svg id="loginmap" class="loginmap" aria-hidden="true"></svg>
+  <form id="loginForm" class="login" autocomplete="off">
+    <div class="wordmark">ARGUS</div>
+    <p class="lede" data-i="tagline">Veille des récits publics</p>
+    <label><span data-i="user">Identifiant</span><input id="lu" required autofocus></label>
+    <label><span data-i="pass">Mot de passe</span><input id="lp" type="password" required></label>
+    <label><span data-i="code">Code à 6 chiffres</span><input id="lc" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+    <button class="btn primary" type="submit" data-i="enter">Accéder</button>
+    <div id="lerr" class="err"></div>
+    <div class="foot">Accès réservé. Chaque action est journalisée.</div>
+  </form>
 </section>
 
 <main id="app" class="hidden">
-  <aside class="rail">
-    <div class="mark"><span class="eye"></span><b>ARGUS</b></div>
+  <header class="bar">
+    <div class="wordmark sm">ARGUS</div>
     <nav id="nav">
-      <button data-v="dash" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span data-i="n_dash">Tableau de bord</span></button>
-      <button data-v="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span data-i="n_search">Recherche</span></button>
-      <button data-v="refs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 8 8 9 4.8-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span data-i="n_refs">Démentis</span></button>
-      <button data-v="reports"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v4h4M10 12h6M10 16h6"/></svg><span data-i="n_reports">Rapports</span></button>
-      <button data-v="config" data-role="admin,analyste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span data-i="n_config">Sources et alertes</span></button>
-      <button data-v="users" data-role="admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M17 5.5a3 3 0 0 1 0 5.5M18.5 14.7c1.8.6 3 2.3 3.3 5.3"/></svg><span data-i="n_users">Comptes</span></button>
-      <button data-v="audit" data-role="admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/></svg><span data-i="n_audit">Journal</span></button>
+      <button data-v="dash" class="on"><span data-i="n_dash">Tableau de bord</span></button>
+      <button data-v="search"><span data-i="n_search">Recherche</span></button>
+      <button data-v="refs"><span data-i="n_refs">Démentis</span></button>
+      <button data-v="reports"><span data-i="n_reports">Rapports</span></button>
+      <button data-v="config" data-role="admin,analyste"><span data-i="n_config">Sources et alertes</span></button>
+      <button data-v="users" data-role="admin"><span data-i="n_users">Comptes</span></button>
+      <button data-v="audit" data-role="admin"><span data-i="n_audit">Journal</span></button>
     </nav>
-    <div class="rail-foot">
-      <div class="me"><span class="avatar" id="avatar"></span><span><b id="whoname"></b><small id="whorole"></small></span></div>
-      <div class="rail-actions"><button id="lang" class="chipbtn">EN</button><button id="logout" class="chipbtn" data-i="out">Sortir</button></div>
-      <div class="clock" id="clock"></div>
-    </div>
-  </aside>
+    <div class="bar-right"><span class="clock" id="clock"></span><span class="who"><b id="whoname"></b><small id="whorole"></small></span>
+      <button id="lang" class="chipbtn">EN</button><button id="logout" class="chipbtn" data-i="out">Sortir</button></div>
+  </header>
 
-  <div class="content">
-  <header class="topbar"><h2 id="pagetitle">Tableau de bord</h2><span class="ph" id="refreshed"></span></header>
-
-  <section id="v-dash" class="view">
-    <div class="kpis" id="kpis"></div>
-    <div class="row2">
-      <div class="panel"><div class="ptitle"><span data-i="act24">Publications par heure, 24 h</span><span class="ph" id="actmax"></span></div><div id="activity"></div></div>
-      <div class="panel"><div class="ptitle"><span data-i="regmap">Régions citées, 7 jours</span></div><div id="regmap" class="regmap"></div><div class="legend"><span data-i="few">peu</span><i></i><span data-i="many">beaucoup</span></div></div>
-    </div>
-    <div class="cols">
-      <div class="panel">
-        <div class="ptitle"><span data-i="stories">Récits en cours</span></div>
-        <div id="list" class="list"></div>
+  <section id="v-dash" class="view dash">
+    <div class="hero">
+      <div class="brief">
+        <div class="kicker" id="dateline"></div>
+        <h1 id="headline"></h1>
+        <p class="sub" id="subline"></p>
+        <div class="range" role="group"><button data-days="1" id="w1">24 h</button><button data-days="7" id="w7" class="on">7 jours</button></div>
+        <div class="figures" id="kpis"></div>
+        <div class="ph" id="refreshed"></div>
+        <section class="activity"><h3 data-i="act">Activité</h3><div id="activity"></div></section>
+        <section class="stories"><h3 data-i="stories">Récits à traiter</h3><div id="list" class="list"></div></section>
       </div>
-      <aside class="panel side" id="detail"><div class="empty" data-i="pick">Sélectionnez un récit pour voir son détail.</div></aside>
+      <div class="mapwrap">
+        <div id="maptip" class="maptip"></div>
+        <svg id="map" viewBox="0 0 667 1000" role="img" aria-label="Carte des régions du Cameroun"></svg>
+        <div class="legend"><span data-i="few">peu</span><i></i><span data-i="many">beaucoup</span></div>
+      </div>
     </div>
   </section>
 
@@ -135,8 +125,11 @@
   </section>
 
   <section id="v-audit" class="view hidden"><div class="panel"><div class="ptitle" data-i="n_audit">JOURNAL</div><div id="auditlist" class="list"></div></div></section>
-  </div>
-</main>
+  </main>
+<div id="scrim"></div>
+<aside id="detail" class="drawer" aria-label="Détail du récit"></aside>
+<div class="legal">Limites des régions : geoBoundaries / Wikimedia, CC BY 3.0. Les régions sont déduites des lieux cités dans les textes.</div>
+<script src="/map.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

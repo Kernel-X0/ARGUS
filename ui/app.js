@@ -28,10 +28,10 @@ const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_
 const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
-Object.assign(I18N.fr, { act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits en cours", pick: "Sélectionnez un récit pour voir son détail.",
-  h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "à surveiller en premier", h_high: "à qualifier", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs 24 h précédentes" });
-Object.assign(I18N.en, { act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Active narratives", pick: "Select a narrative to see its details.",
-  h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "watch these first", h_high: "to qualify", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous 24 h" });
+Object.assign(I18N.fr, { act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
+  h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "en propagation", h_high: "à risque élevé", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs période précédente" });
+Object.assign(I18N.en, { act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
+  h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "spreading", h_high: "high risk", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous period" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
 const REGIONS = ["Adamaoua", "Centre", "Est", "Extrême-Nord", "Littoral", "Nord", "Nord-Ouest", "Ouest", "Sud", "Sud-Ouest"];
@@ -63,10 +63,10 @@ function spark(a, w = 120, h = 26) {
   const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path class="fill" d="${d} L${w} ${h} L0 ${h}Z"/><path d="${d}"/></svg>`;
 }
-function showLogin() { clearInterval(timer); $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); me = null; }
+function showLogin() { loginMap(); clearInterval(timer); $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); me = null; }
 function showApp() {
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
-  $("#whoname").textContent = me.user; $("#whorole").textContent = me.role; $("#avatar").textContent = me.user.slice(0, 1).toUpperCase();
+  $("#whoname").textContent = me.user; $("#whorole").textContent = me.role;
   $$("[data-role]").forEach(b => b.classList.toggle("hidden", !b.dataset.role.split(",").includes(me.role)));
   $$(".admin-only").forEach(b => b.classList.toggle("hidden", me.role !== "admin"));
   $$(".analyst-only").forEach(b => b.classList.toggle("hidden", me.role === "lecteur"));
@@ -74,81 +74,124 @@ function showApp() {
 }
 function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
-  const cur = $(`#nav button[data-v="${v}"] span`); if (cur) $("#pagetitle").textContent = cur.textContent;
+  closeDetail();
   $$(".view").forEach(s => s.classList.toggle("hidden", s.id !== "v-" + v));
   if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "audit") loadAudit(); if (v === "refs") loadRefs(); if (v === "reports") loadReports(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
-const KI = {
-  posts: '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 4-6"/>', nar: '<circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="9" r="2.5"/><circle cx="10" cy="17" r="2.5"/><path d="m9 8.5 6 .5M8.5 9.5l1 5M15.5 11l-4 4.5"/>',
-  alert: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', high: '<path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17h0"/>', src: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>' };
-const TILES = [["Extrême-Nord", 3, 1], ["Nord", 3, 2], ["Adamaoua", 3, 3], ["Nord-Ouest", 1, 4], ["Ouest", 2, 4], ["Centre", 3, 4], ["Est", 4, 4], ["Sud-Ouest", 1, 5], ["Littoral", 2, 5], ["Sud", 3, 5]];
-function regionMap(list) {
-  const m = Object.fromEntries(list.map(r => [r.region, r.n])), max = Math.max(1, ...Object.values(m));
-  $("#regmap").innerHTML = TILES.map(([name, c, r]) => {
-    const n = m[name] || 0, h = n / max, heat = h > .66 ? "var(--red)" : h > .33 ? "var(--violet)" : "var(--blue)";
-    return `<div class="tile ${n ? "" : "zero"}" style="grid-column:${c};grid-row:${r};--h:${h.toFixed(2)};--heat:${heat}" title="${esc(name)} : ${n}"><b>${n}</b>${esc(name)}</div>`;
-  }).join("");
+let days = +(localStorage.getItem("argus_days") || 7);
+const RAMP = [[0, [23, 58, 107]], [.45, [47, 127, 214]], [.8, [230, 182, 85]], [1, [255, 90, 95]]];
+function heat(t) {
+  for (let i = 1; i < RAMP.length; i++) if (t <= RAMP[i][0]) {
+    const [t0, c0] = RAMP[i - 1], [t1, c1] = RAMP[i], f = (t - t0) / (t1 - t0);
+    return `rgb(${c0.map((v, j) => Math.round(v + (c1[j] - v) * f)).join(",")})`;
+  }
+  return "rgb(255,90,95)";
 }
-function activity(a) {
-  const W = Math.max(360, $("#activity").clientWidth || 640), H = 290, L = 30, B = 24, T0 = 12, max = Math.max(4, ...a), t = T();
-  const x = i => L + i * (W - L - 8) / (a.length - 1), y = v => T0 + (H - B - T0) * (1 - v / max);
-  const pts = a.map((v, i) => [x(i), y(v)]);
-  let d = `M${pts[0][0]} ${pts[0][1]}`;
-  for (let i = 1; i < pts.length; i++) { const [px, py] = pts[i - 1], [cx, cy] = pts[i], mx = (px + cx) / 2; d += ` C${mx} ${py} ${mx} ${cy} ${cx} ${cy}`; }
-  const area = `${d} L${pts[pts.length - 1][0]} ${H - B} L${pts[0][0]} ${H - B}Z`;
-  const pk = a.indexOf(Math.max(...a)), lastP = pts[pts.length - 1];
-  const grid = [0, .5, 1].map(f => { const yy = T0 + (H - B - T0) * (1 - f); return `<line class="grid" x1="${L}" x2="${W - 8}" y1="${yy}" y2="${yy}"/><text class="axis" x="${L - 6}" y="${yy + 4}" text-anchor="end">${Math.round(max * f)}</text>`; }).join("");
-  $("#actmax").textContent = Math.max(...a) ? `${t.peak} : ${Math.max(...a)}/h` : "";
-  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b8bff" stop-opacity=".55"/><stop offset="1" stop-color="#3b8bff" stop-opacity="0"/></linearGradient>
-    <linearGradient id="al" x1="0" x2="1"><stop offset="0" stop-color="#3b8bff"/><stop offset=".6" stop-color="#2de2e6"/><stop offset="1" stop-color="#9b7bff"/></linearGradient></defs>
-    ${grid}<path d="${area}" fill="url(#ag)"/><path d="${d}" fill="none" stroke="url(#al)" stroke-width="2.6" stroke-linecap="round"/>
-    ${Math.max(...a) ? `<circle cx="${x(pk)}" cy="${y(a[pk])}" r="4" fill="#ffb020"/>` : ""}<circle cx="${lastP[0]}" cy="${lastP[1]}" r="4.5" fill="#2de2e6" stroke="#04101f" stroke-width="2"/>
-    <text class="axis" x="${L}" y="${H - 6}">−24 h</text><text class="axis" x="${(W + L) / 2}" y="${H - 6}" text-anchor="middle">−12 h</text><text class="axis" x="${W - 8}" y="${H - 6}" text-anchor="end">${t.now}</text></svg>`;
+// Label nudges (map units) where a small region would collide with a neighbour.
+const NUDGE = { Littoral: [-34, 6], "Sud-Ouest": [-30, 26], "Nord-Ouest": [-14, -14], Ouest: [10, 6] };
+function drawMap(list) {
+  const m = Object.fromEntries(list.map(r => [r.region, r.n])), max = Math.max(1, ...Object.values(m)), t = T();
+  let g = "";
+  for (let x = 0; x <= 667; x += 83) g += `<path class="grat" d="M${x} 0V1000"/>`;
+  for (let y = 0; y <= 1000; y += 83) g += `<path class="grat" d="M0 ${y}H667"/>`;
+  const land = Object.entries(CMR.regions).map(([name, r]) => {
+    const n = m[name] || 0;
+    return `<path class="land" data-r="${esc(name)}" data-n="${n}" d="${r.d}" fill="${n ? heat(.12 + .88 * n / Math.max(max, 6)) : "#0d1b33"}"/>`;
+  }).join("");
+  const labels = Object.entries(CMR.regions).map(([name, r]) => {
+    const n = m[name] || 0, [dx, dy] = NUDGE[name] || [0, 0], x = r.c[0] + dx, y = r.c[1] + dy;
+    return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}" text-anchor="middle">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 28}" text-anchor="middle">${n}</text>` : ""}`;
+  }).join("");
+  $("#map").innerHTML = g + land + labels;
+  const tip = $("#maptip"), wrap = $(".mapwrap");
+  $$("#map .land").forEach(p => {
+    p.onmousemove = e => { const b = wrap.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 190) + "px"; tip.style.top = (e.clientY - b.top + 14) + "px";
+      tip.innerHTML = `<b>${esc(p.dataset.r)}</b> · ${p.dataset.n} ${t.postsw}`; tip.classList.add("on"); };
+    p.onmouseleave = () => tip.classList.remove("on");
+    p.onclick = () => { go("search"); fillRegions(); $("#sreg").value = p.dataset.r; runSearch(); };
+  });
+}
+function activity(d) {
+  const t = T(), a = days === 1 ? d.hourly : d.daily, W = Math.max(320, $("#activity").clientWidth || 520), H = 170, L = 28, B = 26, T0 = 14;
+  const max = Math.max(4, ...a), n = a.length, bw = (W - L) / n, y = v => T0 + (H - B - T0) * (1 - v / max);
+  const lab = i => {
+    if (days === 1) return i === 0 ? "−24 h" : i === n - 1 ? t.now : i === 12 ? "−12 h" : "";
+    const dt = new Date(Date.now() - (n - 1 - i) * 864e5); return dt.toLocaleDateString(lang, { weekday: "short" }).replace(".", "");
+  };
+  const top = Math.max(...a);
+  const grid = [0, .5, 1].map(f => { const yy = y(max * f); return `<line class="gridl" x1="${L}" x2="${W}" y1="${yy}" y2="${yy}"/><text class="axis" x="${L - 6}" y="${yy + 4}" text-anchor="end">${Math.round(max * f)}</text>`; }).join("");
+  const bars = a.map((v, i) => { const x = L + i * bw + bw * .18, w = bw * .64, yy = y(v), last = i === n - 1;
+    return `<rect x="${x}" y="${yy}" width="${w}" height="${Math.max(v ? 2 : 0, H - B - yy)}" rx="2" fill="${v && v === top ? "#e6b655" : last ? "#7fc0ff" : "#3d86d8"}" opacity="${v ? 1 : 0}"><title>${v}</title></rect>
+      <text class="axis" x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${lab(i)}</text>`; }).join("");
+  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img">${grid}${bars}</svg>`;
+}
+function headline(d) {
+  const t = T(), k = d.kpi, plural = (n, one, many) => n > 1 ? many : one;
+  const span = days === 1 ? t.span1 : t.span7;
+  let h;
+  if (k.alerts) h = lang === "fr" ? `${k.alerts} ${plural(k.alerts, "récit se propage", "récits se propagent")} rapidement` : `${k.alerts} ${plural(k.alerts, "narrative is", "narratives are")} spreading fast`;
+  else if (k.high) h = lang === "fr" ? `${k.high} ${plural(k.high, "récit à risque élevé", "récits à risque élevé")}` : `${k.high} high-risk ${plural(k.high, "narrative", "narratives")}`;
+  else if (!k.posts24) h = t.nodata;
+  else h = t.calm;
+  const top = [...d.regions].sort((a, b) => b.n - a.n)[0];
+  $("#dateline").textContent = `${t.sit} ${new Date().toLocaleDateString(lang, { day: "numeric", month: "long", year: "numeric" })}`;
+  $("#headline").textContent = h;
+  $("#subline").textContent = k.posts24 ? `${k.posts24} ${t.postsw} ${t.from} ${k.sources} ${t.srcs} ${span}.${top ? ` ${t.topreg} : ${top.region}.` : ""}` : t.nodata2;
 }
 async function loadDash(quiet) {
-  const d = await api("/api/overview"), t = T(), k = d.kpi;
-  const kp = (key, ico, color, v, hint, hot) => `<div class="kpi c-${color} ${hot ? "hot" : ""}"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${KI[ico]}</svg></div><div class="k">${t[key]}</div><div class="v">${v}</div><div class="d">${hint}</div></div>`;
-  const delta = k.prev24 ? `${k.posts24 >= k.prev24 ? "+" : ""}${Math.round((k.posts24 - k.prev24) * 100 / k.prev24)} % ${t.vsprev}` : t.h_posts;
-  $("#kpis").innerHTML = kp("k_posts", "posts", "blue", k.posts24, delta) + kp("k_nar", "nar", "cyan", k.narratives, t.h_nar)
-    + kp("k_alert", "alert", "violet", k.alerts, t.h_alert, k.alerts > 0) + kp("k_high", "high", "red", k.high, t.h_high, k.high > 0) + kp("k_src", "src", "green", k.sources, t.h_src);
-  activity(d.hourly || Array(24).fill(0)); regionMap(d.regions || []);
+  const d = await api("/api/overview?days=" + days), t = T(), k = d.kpi;
+  $$(".range button").forEach(b => b.classList.toggle("on", +b.dataset.days === days));
+  const todo = d.narratives.filter(n => !n.status).length;
+  const fig = (v, label, hint, cls = "") => `<div class="fig ${cls}"><div class="v">${v}</div><div class="k">${label}</div><div class="d">${hint}</div></div>`;
+  const delta = k.prev24 ? `${k.posts24 >= k.prev24 ? "+" : ""}${Math.round((k.posts24 - k.prev24) * 100 / k.prev24)} % ${t.vsprev}` : "";
+  $("#kpis").innerHTML = fig(k.posts24, t.fig_posts, delta) + fig(d.narratives.length, t.fig_nar, k.alerts ? `${k.alerts} ${t.h_alert}` : "", k.alerts ? "hot" : "")
+    + fig(k.sources, t.fig_src, "") + fig(todo, t.fig_todo, k.high ? `${k.high} ${t.h_high}` : "", todo && k.high ? "warn" : "");
+  headline(d); drawMap(d.regions); activity(d);
   $("#refreshed").textContent = k.last_collect ? `${t.last} : ${ago(k.last_collect)}` : "";
   const L = $("#list");
   if (!d.narratives.length) { L.innerHTML = `<div class="empty">${t.nonew}</div>`; return; }
-  L.innerHTML = d.narratives.map(n => `
-    <div class="card r-${esc(n.risk)} ${selected === n.id ? "sel" : ""}" data-id="${n.id}">
-      <div class="t">${esc(n.label)}</div>
-      <div class="s">${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : ""}<span class="badge b-${esc(n.risk)}">${t.risk[n.risk]}</span>${spark(n.spark)}</div>
-      <div class="m">${n.volume24} ${t.pub24} · ${n.last_hour} ${t.lasth} (${t.base} : ${n.baseline}) · ${n.sources} ${t.srcs}
-        ${n.status ? ` · <span class="st st-${esc(n.status)}">${t.status[n.status] || ""}</span>` : ""}</div>
-    </div>`).join("");
-  $$(".card", L).forEach(c => c.onclick = () => { selected = +c.dataset.id; $$(".card", L).forEach(x => x.classList.toggle("sel", x === c)); loadDetail(selected); });
-  if (selected && !quiet) loadDetail(selected);
+  L.innerHTML = d.narratives.map(n => {
+    const mx = Math.max(1, ...n.daily);
+    return `<div class="row-story r-${esc(n.risk)}" data-id="${n.id}" tabindex="0"><span class="bar-rc"></span>
+      <div><div class="t">${esc(n.label)}</div><div class="m">${n.volume} ${n.volume > 1 ? t.postsw : t.postsw.replace(/s$/, "")} · ${n.sources} ${n.sources > 1 ? t.srcs : t.srcs.replace(/s$/, "")}${n.last_hour ? ` · ${n.last_hour} ${t.lasth}` : ""}${n.status ? ` · <span class="st st-${esc(n.status)}">${t.status[n.status] || ""}</span>` : ""}</div></div>
+      <div class="s">${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}<span class="mini-bars">${n.daily.map(v => `<i style="height:${v ? Math.max(3, v / mx * 22) : 1}px;opacity:${v ? 1 : .25}"></i>`).join("")}</span></div></div>`;
+  }).join("");
+  $$(".row-story", L).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
+}
+function closeDetail() { $("#detail").classList.remove("open"); $("#scrim").classList.remove("on"); selected = null; }
+$("#scrim").onclick = closeDetail;
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
+$$(".range button").forEach(b => b.onclick = () => { days = +b.dataset.days; localStorage.setItem("argus_days", days); loadDash(); });
+function loginMap() {
+  $("#loginmap").setAttribute("viewBox", `0 0 ${CMR.w} ${CMR.h}`);
+  $("#loginmap").innerHTML = Object.values(CMR.regions).map(r => `<path d="${r.d}"/>`).join("");
 }
 async function loadDetail(id) {
   const d = await api("/api/narrative/" + id), n = d.narrative, t = T(), max = Math.max(1, ...d.hourly);
   const canQ = me.role !== "lecteur";
   $("#detail").innerHTML = `
+    <button class="close" id="dclose" aria-label="Fermer">×</button>
     <h3>${esc(n.label)}</h3>
     <div class="row">${n.status ? `<span class="chip st-${esc(n.status)}">${t.status[n.status] || ""}</span>` : `<span class="chip">${t.unq}</span>`}
       ${n.qualified_by ? `<span class="chip">${t.by} ${esc(n.qualified_by)}</span>` : ""}
       ${n.refutation_url ? `<a class="chip" href="${safeUrl(n.refutation_url)}" target="_blank" rel="noopener noreferrer">${t.refutation} ↗</a>` : ""}</div>
     ${n.note ? `<div class="note">${esc(n.note)}</div>` : ""}
-    ${d.suggestions && d.suggestions.length ? `<div class="ptitle sub"><span>${t.sugg}</span></div>` + d.suggestions.map(r => `<div class="post"><b>${esc(r.title)}</b> <span class="chip">${Math.round(r.similarity * 100)} %</span>
+    ${d.suggestions && d.suggestions.length ? `<div class="sec">${t.sugg}</div>` + d.suggestions.map(r => `<div class="post"><b>${esc(r.title)}</b> <span class="chip">${Math.round(r.similarity * 100)} %</span>
       ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">↗</a>` : ""}${r.body ? `<small>${esc(r.body.slice(0, 220))}</small>` : ""}</div>`).join("") : ""}
-    <div class="ptitle sub"><span>${t.hourly}</span></div>
+    <div class="sec">${t.hourly}</div>
     <div class="bars">${d.hourly.map(v => `<i style="height:${Math.max(4, v / max * 100)}%" title="${v}"></i>`).join("")}</div>
-    ${d.regions.length ? `<div class="ptitle sub"><span>${t.regions}</span></div><div class="row">${d.regions.map(r => `<span class="chip">${esc(r.region)} · ${r.n}</span>`).join("")}</div>` : ""}
-    ${canQ ? `<div class="qual"><div class="ptitle sub"><span>${t.qualify}</span></div>
+    ${d.regions.length ? `<div class="sec">${t.regions}</div><div class="row">${d.regions.map(r => `<span class="chip">${esc(r.region)} · ${r.n}</span>`).join("")}</div>` : ""}
+    ${canQ ? `<div class="qual"><div class="sec">${t.qualify}</div>
       <div class="opts">${["vrai", "faux", "trompeur", "a_verifier"].map(s => `<button class="mini ${n.status === s ? "on" : ""}" data-s="${s}">${t.status[s]}</button>`).join("")}</div>
       <input id="qnote" placeholder="${t.note}" value="${esc(n.note || "")}" maxlength="2000">
       <input id="qlink" placeholder="${t.link}" value="${esc(n.refutation_url || "")}">
       <div class="row"><button class="btn" id="qsave">${t.save}</button><button class="mini" id="qclear">${t.clear}</button><span id="qmsg" class="note"></span></div></div>` : ""}
-    <div class="ptitle sub"><span>${t.posts} (${d.posts.length})</span></div>
+    <div class="sec">${t.posts} (${d.posts.length})</div>
     ${d.posts.map(p => `<div class="post"><a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>
       <small>${esc(p.source)} · ${esc(p.platform)}${p.region ? " · " + esc(p.region) : ""} · ${ago(p.published)}</small></div>`).join("")}`;
+  $("#dclose").onclick = closeDetail; $("#detail").classList.add("open"); $("#scrim").classList.add("on");
   if (canQ) {
     let status = n.status;
     $$(".opts button").forEach(b => b.onclick = () => { status = b.dataset.s; $$(".opts button").forEach(x => x.classList.toggle("on", x === b)); });

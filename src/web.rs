@@ -150,17 +150,24 @@ async fn me(State(app): State<Ctx>, h: HeaderMap) -> Res {
     Ok(Json(json!({ "user": u.name, "role": u.role })))
 }
 
-async fn overview(State(app): State<Ctx>, h: HeaderMap) -> Res {
+#[derive(Deserialize)]
+struct OvQuery {
+    days: Option<i64>,
+}
+
+async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>) -> Res {
     let _ = user_of(&app, &h)?;
+    let days = q.days.unwrap_or(1).clamp(1, 7);
     let c = app.db.lock().unwrap();
-    let list = narrative::overview(&c).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let list = narrative::overview_window(&c, days * 86400).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
     let now = db::now();
-    let posts24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1", params![now - 86400], |r| r.get(0)).unwrap_or(0);
-    let sources: i64 = c.query_row("SELECT COUNT(DISTINCT source) FROM posts WHERE published>=?1", params![now - 86400], |r| r.get(0)).unwrap_or(0);
+    let span = days * 86400;
+    let posts24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
+    let sources: i64 = c.query_row("SELECT COUNT(DISTINCT source) FROM posts WHERE published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
     let last: Option<i64> = c.query_row("SELECT MAX(fetched) FROM posts", [], |r| r.get(0)).ok().flatten();
     let alerts = list.iter().filter(|n| n["propagating"] == true).count();
     let high = list.iter().filter(|n| n["risk"] == "élevé").count();
-    let prev24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1 AND published<?2", params![now - 172800, now - 86400], |r| r.get(0)).unwrap_or(0);
+    let prev24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1 AND published<?2", params![now - 2 * span, now - span], |r| r.get(0)).unwrap_or(0);
     let mut hourly = vec![0i64; 24];
     if let Ok(mut st) = c.prepare("SELECT (?1-published)/3600, COUNT(*) FROM posts WHERE published>=?1-86400 GROUP BY 1") {
         for (b, n) in st.query_map(params![now], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).into_iter().flatten().flatten() {
@@ -169,13 +176,21 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap) -> Res {
             }
         }
     }
+    let mut daily = vec![0i64; 7];
+    if let Ok(mut st) = c.prepare("SELECT (?1-published)/86400, COUNT(*) FROM posts WHERE published>=?1-7*86400 GROUP BY 1") {
+        for (b, n) in st.query_map(params![now], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).into_iter().flatten().flatten() {
+            if (0..7).contains(&b) {
+                daily[6 - b as usize] = n;
+            }
+        }
+    }
     let regions: Vec<Value> = c
         .prepare("SELECT region, COUNT(*) FROM posts WHERE region IS NOT NULL AND published>=?1 GROUP BY region")
-        .and_then(|mut st| st.query_map(params![now - 7 * 86400], |r| Ok(json!({ "region": r.get::<_, String>(0)?, "n": r.get::<_, i64>(1)? }))).map(|r| r.flatten().collect()))
+        .and_then(|mut st| st.query_map(params![now - span], |r| Ok(json!({ "region": r.get::<_, String>(0)?, "n": r.get::<_, i64>(1)? }))).map(|r| r.flatten().collect()))
         .unwrap_or_default();
     Ok(Json(json!({
         "kpi": { "posts24": posts24, "prev24": prev24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
-        "hourly": hourly, "regions": regions,
+        "hourly": hourly, "daily": daily, "regions": regions, "days": days,
         "narratives": list,
     })))
 }
@@ -681,6 +696,7 @@ async fn secure(mut resp: Response) -> Response {
 pub fn router(app: Ctx) -> Router {
     Router::new()
         .route("/", get(|| async { asset(include_str!("../ui/index.html"), "text/html; charset=utf-8") }))
+        .route("/map.js", get(|| async { asset(include_str!("../ui/map.js"), "text/javascript; charset=utf-8") }))
         .route("/app.js", get(|| async { asset(include_str!("../ui/app.js"), "text/javascript; charset=utf-8") }))
         .route("/style.css", get(|| async { asset(include_str!("../ui/style.css"), "text/css; charset=utf-8") }))
         .route("/api/login", post(login))

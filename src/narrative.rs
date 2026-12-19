@@ -78,7 +78,25 @@ pub fn risk(volume24: i64, last_hour: i64, baseline: f64, sources: i64) -> Risk 
 }
 
 pub fn overview(conn: &Connection) -> anyhow::Result<Vec<Value>> {
+    overview_window(conn, 86400)
+}
+
+/// Narratives with at least one post in the last `window` seconds. Risk is always judged on the
+/// last hour against the previous hours, whatever the window shown.
+pub fn overview_window(conn: &Connection, window: i64) -> anyhow::Result<Vec<Value>> {
     let now = db::now();
+    let mut daily: HashMap<i64, [i64; 7]> = HashMap::new();
+    {
+        let mut st = conn.prepare(
+            "SELECT narrative_id, (?1 - published)/86400 AS b, COUNT(*) FROM posts
+             WHERE narrative_id IS NOT NULL AND published >= ?1 - 7*86400 GROUP BY narrative_id, b",
+        )?;
+        for (n, b, c) in st.query_map(params![now], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.flatten() {
+            if (0..7).contains(&b) {
+                daily.entry(n).or_insert([0; 7])[6 - b as usize] += c;
+            }
+        }
+    }
     let mut spark: HashMap<i64, [i64; 24]> = HashMap::new();
     {
         let mut st = conn.prepare(
@@ -99,9 +117,9 @@ pub fn overview(conn: &Connection) -> anyhow::Result<Vec<Value>> {
                 SUM(CASE WHEN p.published >= ?1 - 25200 AND p.published < ?1 - 3600 THEN 1 ELSE 0 END),
                 COUNT(DISTINCT p.source)
          FROM narratives n JOIN posts p ON p.narrative_id = n.id
-         WHERE p.published >= ?1 - 86400 GROUP BY n.id",
+         WHERE p.published >= ?1 - ?2 GROUP BY n.id",
     )?;
-    let rows = st.query_map(params![now], |r| {
+    let rows = st.query_map(params![now, window], |r| {
         Ok((
             r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?,
             r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, i64>(7)?,
@@ -120,6 +138,8 @@ pub fn overview(conn: &Connection) -> anyhow::Result<Vec<Value>> {
                 "created": created, "updated": updated, "volume24": vol, "last_hour": last, "baseline": (base * 10.0).round() / 10.0,
                 "sources": sources, "risk": rk.level, "score": rk.score, "propagating": rk.propagating,
                 "spark": spark.get(&id).map(|a| a.to_vec()).unwrap_or_else(|| vec![0; 24]),
+                "daily": daily.get(&id).map(|a| a.to_vec()).unwrap_or_else(|| vec![0; 7]),
+                "volume": vol,
             }),
         ));
     }
