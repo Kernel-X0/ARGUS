@@ -30,6 +30,9 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
             active INTEGER NOT NULL DEFAULT 1, UNIQUE(kind,address));
          CREATE TABLE IF NOT EXISTS alert_log(id INTEGER PRIMARY KEY, narrative_id INTEGER NOT NULL, rank INTEGER NOT NULL, ts INTEGER NOT NULL);
          CREATE INDEX IF NOT EXISTS alert_log_n ON alert_log(narrative_id);
+         CREATE TABLE IF NOT EXISTS refutations(
+            id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', url TEXT, narrative_id INTEGER,
+            created_by TEXT NOT NULL, created INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;

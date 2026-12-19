@@ -89,3 +89,5 @@ svg.spark{width:120px;height:26px}.spark path{fill:none;stroke:var(--cy);stroke-
 @media(prefers-reduced-motion:reduce){.scan::after,.radar,.b-prop{animation:none}}
 
 .qr{background:#e8f6ff;padding:10px;width:fit-content;margin:8px 0}.qr svg{display:block;width:220px;height:220px}
+
+.stack{display:flex;flex-direction:column;gap:8px}textarea{background:#030a14;color:#cfeaff;border:1px solid #14405f;padding:8px;font:inherit;resize:vertical}a.btn{text-decoration:none;display:inline-block}

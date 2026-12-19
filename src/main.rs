@@ -4,6 +4,9 @@ mod collect;
 mod db;
 mod narrative;
 mod nlp;
+mod pdf;
+mod refutations;
+mod report;
 mod web;
 
 use std::io::Read;
@@ -17,6 +20,7 @@ const HELP: &str = "ARGUS — veille des récits et rumeurs publics
 
   argus adduser <nom> <admin|analyste|lecteur>   crée un compte (mot de passe : variable ARGUS_PASSWORD ou entrée standard)
   argus serve [--addr 127.0.0.1:8080] [--db argus.db] [--every 15] [--secure-cookie]
+  argus report [--db argus.db] [--days 7] [--out rapport.pdf]   génère le rapport PDF
   argus alerts [--db argus.db]                   évalue et envoie les alertes en attente (sans collecte)
   argus collect [--db argus.db] [--show-rejected]  un cycle de collecte puis arrêt (--show-rejected : titres écartés)
 
@@ -68,6 +72,13 @@ async fn main() -> anyhow::Result<()> {
                 println!("  ! {e}");
             }
         }
+        Some("report") => {
+            let conn = db::open(&dbpath)?;
+            let days: i64 = arg(&args, "--days").and_then(|v| v.parse().ok()).unwrap_or(7).clamp(1, 31);
+            let out = arg(&args, "--out").unwrap_or_else(|| report::file_name(db::now()));
+            std::fs::write(&out, report::build(&conn, days))?;
+            println!("rapport écrit : {out}");
+        }
         Some("health") => {
             // Used by the container health check: no curl in the image.
             use std::io::{Read as _, Write as _};
@@ -100,7 +111,9 @@ async fn main() -> anyhow::Result<()> {
         Some("serve") => {
             let addr = arg(&args, "--addr").unwrap_or_else(|| "127.0.0.1:8080".into());
             let every: u64 = arg(&args, "--every").and_then(|v| v.parse().ok()).unwrap_or(15).max(1);
-            let app = Arc::new(web::App::new(db::open(&dbpath)?, args.iter().any(|a| a == "--secure-cookie")));
+            let mut app = web::App::new(db::open(&dbpath)?, args.iter().any(|a| a == "--secure-cookie"));
+            app.report_dir = std::path::Path::new(&dbpath).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("reports");
+            let app = Arc::new(app);
             let bg = app.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
@@ -109,6 +122,10 @@ async fn main() -> anyhow::Result<()> {
                     tick.tick().await;
                     let r = collect::run_cycle(&bg.db, &bg.http).await;
                     eprintln!("collecte : {} lues, {} nouvelles, {} regroupées, {} erreurs", r.fetched, r.added, r.grouped, r.errors.len());
+                    let c = bg.db.lock().unwrap();
+                    if let Some(p) = report::weekly_if_due(&c, &bg.report_dir) {
+                        eprintln!("rapport hebdomadaire écrit : {}", p.display());
+                    }
                 }
             });
             let listener = tokio::net::TcpListener::bind(&addr).await?;

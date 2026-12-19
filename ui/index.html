@@ -29,6 +29,8 @@
     <nav id="nav">
       <button data-v="dash" class="on" data-i="n_dash">TABLEAU DE BORD</button>
       <button data-v="search" data-i="n_search">RECHERCHE</button>
+      <button data-v="refs" data-i="n_refs">DÉMENTIS</button>
+      <button data-v="reports" data-i="n_reports">RAPPORTS</button>
       <button data-v="config" data-i="n_config" data-role="admin,analyste">SOURCES</button>
       <button data-v="users" data-i="n_users" data-role="admin">COMPTES</button>
       <button data-v="audit" data-i="n_audit" data-role="admin">JOURNAL</button>
@@ -59,6 +61,26 @@
       </form>
       <div id="sres" class="list"></div>
     </div>
+  </section>
+
+  <section id="v-refs" class="view hidden">
+    <div class="cols two">
+      <div class="panel"><div class="ptitle"><span data-i="n_refs">DÉMENTIS</span></div>
+        <form id="rsform" class="inline"><input id="rsq" placeholder="rechercher…"><button class="btn" data-i="go">LANCER</button></form>
+        <div id="rflist"></div></div>
+      <div class="panel analyst-only"><div class="ptitle"><span data-i="newref">NOUVEAU DÉMENTI</span></div>
+        <form id="rfform" class="stack"><input id="rft" placeholder="Titre du démenti" maxlength="200" required>
+          <textarea id="rfb" placeholder="Texte officiel / éléments de réponse" maxlength="5000" rows="6"></textarea>
+          <input id="rfu" placeholder="Lien du communiqué (https://…)"><button class="btn" data-i="save">ENREGISTRER</button></form></div>
+    </div>
+  </section>
+
+  <section id="v-reports" class="view hidden">
+    <div class="panel"><div class="ptitle"><span data-i="n_reports">RAPPORTS</span></div>
+      <div class="row"><a class="btn" id="repnow" href="/api/report.pdf?days=7" data-i="rep7">RAPPORT 7 JOURS (PDF)</a>
+        <a class="btn" href="/api/report.pdf?days=30" data-i="rep30">RAPPORT 30 JOURS (PDF)</a></div>
+      <div class="note" data-i="repnote">Un rapport est aussi produit automatiquement chaque semaine et conservé ci-dessous.</div>
+      <div id="replist"></div></div>
   </section>
 
   <section id="v-config" class="view hidden">

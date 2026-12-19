@@ -1,6 +1,6 @@
 //! F4 dashboard and F5 search, behind accounts, roles and an audit trail.
 
-use crate::{alerts, auth, collect, db, narrative};
+use crate::{alerts, auth, collect, db, narrative, refutations, report};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -17,12 +17,13 @@ pub struct App {
     pub db: Mutex<Connection>,
     pub http: reqwest::Client,
     pub secure_cookie: bool,
+    pub report_dir: std::path::PathBuf,
     attempts: Mutex<HashMap<String, (u32, Instant)>>,
 }
 
 impl App {
     pub fn new(db: Connection, secure_cookie: bool) -> Self {
-        Self { db: Mutex::new(db), http: collect::client(), secure_cookie, attempts: Mutex::new(HashMap::new()) }
+        Self { db: Mutex::new(db), http: collect::client(), secure_cookie, report_dir: std::path::PathBuf::from("reports"), attempts: Mutex::new(HashMap::new()) }
     }
 }
 
@@ -196,7 +197,9 @@ async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i
         let mut st = c.prepare("SELECT region, COUNT(*) FROM posts WHERE narrative_id=?1 AND region IS NOT NULL GROUP BY region ORDER BY 2 DESC").unwrap();
         st.query_map(params![id], |r| Ok(json!({ "region": r.get::<_, String>(0)?, "n": r.get::<_, i64>(1)? }))).unwrap().flatten().collect()
     };
-    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions })))
+    let label = n["label"].as_str().unwrap_or("").to_string();
+    let suggestions = refutations::suggest(&c, &label, 3);
+    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions })))
 }
 
 #[derive(Deserialize)]
@@ -520,6 +523,110 @@ async fn test_recipient(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64
     }
 }
 
+#[derive(Deserialize)]
+struct RefQuery {
+    q: Option<String>,
+}
+
+async fn list_refutations(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<RefQuery>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let c = app.db.lock().unwrap();
+    let like = format!("%{}%", q.q.unwrap_or_default().trim().replace('%', "").replace('_', ""));
+    let mut st = c
+        .prepare("SELECT id,title,body,url,narrative_id,created_by,created FROM refutations WHERE title LIKE ?1 OR body LIKE ?1 ORDER BY created DESC LIMIT 200")
+        .unwrap();
+    let rows: Vec<Value> = st
+        .query_map(params![like], |r| {
+            Ok(json!({ "id": r.get::<_, i64>(0)?, "title": r.get::<_, String>(1)?, "body": r.get::<_, String>(2)?, "url": r.get::<_, Option<String>>(3)?,
+                       "narrative_id": r.get::<_, Option<i64>>(4)?, "by": r.get::<_, String>(5)?, "created": r.get::<_, i64>(6)? }))
+        })
+        .unwrap()
+        .flatten()
+        .collect();
+    Ok(Json(json!({ "refutations": rows })))
+}
+
+#[derive(Deserialize)]
+struct NewRef {
+    title: String,
+    body: Option<String>,
+    url: Option<String>,
+    narrative_id: Option<i64>,
+}
+
+async fn add_refutation(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewRef>) -> Res {
+    let u = need(&app, &h, &["admin", "analyste"])?;
+    let title = b.title.trim();
+    let body = b.body.unwrap_or_default();
+    if title.chars().count() < 5 || title.chars().count() > 200 || body.chars().count() > 5000 {
+        return Err(err(StatusCode::BAD_REQUEST, "titre de 5 à 200 caractères, texte de 5000 au plus"));
+    }
+    let url = b.url.map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+    if url.as_deref().is_some_and(|x| !(x.starts_with("http://") || x.starts_with("https://"))) {
+        return Err(err(StatusCode::BAD_REQUEST, "le lien doit commencer par http:// ou https://"));
+    }
+    let c = app.db.lock().unwrap();
+    c.execute("INSERT INTO refutations(title,body,url,narrative_id,created_by,created) VALUES (?1,?2,?3,?4,?5,?6)", params![title, body, url, b.narrative_id, u.name, db::now()])
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "enregistrement impossible"))?;
+    let id = c.last_insert_rowid();
+    db::audit(&c, &u.name, "démenti ajouté", &format!("{id} : {title}"));
+    Ok(Json(json!({ "id": id })))
+}
+
+async fn del_refutation(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let _ = c.execute("DELETE FROM refutations WHERE id=?1", params![id]);
+    db::audit(&c, &u.name, "démenti supprimé", &id.to_string());
+    Ok(Json(json!({ "ok": true })))
+}
+
+fn pdf_response(name: &str, bytes: Vec<u8>) -> Response {
+    let mut r = bytes.into_response();
+    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+    }
+    r
+}
+
+#[derive(Deserialize)]
+struct RepQuery {
+    days: Option<i64>,
+}
+
+/// Report computed now, over the last `days` days (7 by default).
+async fn report_now(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<RepQuery>) -> Result<Response, (StatusCode, Json<Value>)> {
+    let u = need(&app, &h, &["admin", "analyste", "lecteur"])?;
+    let days = q.days.unwrap_or(7).clamp(1, 31);
+    let c = app.db.lock().unwrap();
+    let bytes = report::build(&c, days);
+    db::audit(&c, &u.name, "rapport généré", &format!("{days} jours"));
+    Ok(pdf_response(&report::file_name(db::now()), bytes))
+}
+
+async fn reports_list(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = user_of(&app, &h)?;
+    let mut names: Vec<String> = std::fs::read_dir(&app.report_dir)
+        .map(|d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| n.starts_with("argus-rapport-") && n.ends_with(".pdf")).collect())
+        .unwrap_or_default();
+    names.sort();
+    names.reverse();
+    Ok(Json(json!({ "reports": names })))
+}
+
+async fn report_file(State(app): State<Ctx>, h: HeaderMap, Path(name): Path<String>) -> Result<Response, (StatusCode, Json<Value>)> {
+    let u = user_of(&app, &h)?;
+    // Only names of the exact generated form: no path separators, no traversal.
+    let ok = name.len() == 26 && name.starts_with("argus-rapport-") && name.ends_with(".pdf") && name[14..22].chars().all(|c| c.is_ascii_digit());
+    if !ok {
+        return Err(err(StatusCode::NOT_FOUND, "rapport introuvable"));
+    }
+    let bytes = std::fs::read(app.report_dir.join(&name)).map_err(|_| err(StatusCode::NOT_FOUND, "rapport introuvable"))?;
+    db::audit(&app.db.lock().unwrap(), &u.name, "rapport téléchargé", &name);
+    Ok(pdf_response(&name, bytes))
+}
+
 async fn audit_log(State(app): State<Ctx>, h: HeaderMap) -> Res {
     let _ = need(&app, &h, &["admin"])?;
     let c = app.db.lock().unwrap();
@@ -573,6 +680,11 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/sources", post(add_source))
         .route("/api/sources/:id", delete(del_source))
         .route("/api/audit", get(audit_log))
+        .route("/api/refutations", get(list_refutations).post(add_refutation))
+        .route("/api/refutations/:id", delete(del_refutation))
+        .route("/api/report.pdf", get(report_now))
+        .route("/api/reports", get(reports_list))
+        .route("/api/reports/:name", get(report_file))
         .route("/api/alerts", get(alerts_state))
         .route("/api/recipients", post(add_recipient))
         .route("/api/recipients/:id", delete(del_recipient))

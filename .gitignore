@@ -3,3 +3,5 @@ target/
 *.db-*
 backups/
 .env
+data/
+local/

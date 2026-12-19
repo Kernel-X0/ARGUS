@@ -6,7 +6,7 @@ const safeUrl = u => /^https?:\/\//i.test(u) ? esc(u) : "#";
 
 const I18N = {
   fr: { tagline: "VEILLE DES RÉCITS PUBLICS", user: "IDENTIFIANT", pass: "MOT DE PASSE", code: "CODE À 6 CHIFFRES", enter: "ACCÉDER", sub: "VEILLE // RÉCITS PUBLICS",
-    n_dash: "TABLEAU DE BORD", n_search: "RECHERCHE", n_config: "SOURCES", n_audit: "JOURNAL", alerttitle: "ALERTES E-MAIL / SMS", anote: "Une alerte part quand un récit non encore qualifié franchit le seuil du destinataire, puis seulement s'il s'aggrave ou après 12 h de silence. Message sans donnée personnelle : titre et compteurs.", test: "TESTER", sent: "alertes récentes", n_users: "COMPTES", newuser: "NOUVEAU COMPTE", create: "CRÉER", unote: "Le mot de passe est généré et affiché une seule fois, avec le QR code de la double authentification.", scan: "Scannez avec FreeOTP, Aegis ou Google Authenticator", pwonce: "Mot de passe (affiché une seule fois)", reset: "NOUVEAU QR", off: "DÉSACTIVER", on: "RÉACTIVER", out: "SORTIR", stories: "RÉCITS DU JOUR", pick: "Sélectionnez un récit.",
+    n_dash: "TABLEAU DE BORD", n_search: "RECHERCHE", n_config: "SOURCES", n_audit: "JOURNAL", n_refs: "DÉMENTIS", n_reports: "RAPPORTS", newref: "NOUVEAU DÉMENTI", rep7: "RAPPORT 7 JOURS (PDF)", rep30: "RAPPORT 30 JOURS (PDF)", repnote: "Un rapport est aussi produit automatiquement chaque semaine et conservé ci-dessous.", sugg: "Démentis proches", mkref: "CRÉER UN DÉMENTI", norep: "Aucun rapport automatique pour l'instant.", alerttitle: "ALERTES E-MAIL / SMS", anote: "Une alerte part quand un récit non encore qualifié franchit le seuil du destinataire, puis seulement s'il s'aggrave ou après 12 h de silence. Message sans donnée personnelle : titre et compteurs.", test: "TESTER", sent: "alertes récentes", n_users: "COMPTES", newuser: "NOUVEAU COMPTE", create: "CRÉER", unote: "Le mot de passe est généré et affiché une seule fois, avec le QR code de la double authentification.", scan: "Scannez avec FreeOTP, Aegis ou Google Authenticator", pwonce: "Mot de passe (affiché une seule fois)", reset: "NOUVEAU QR", off: "DÉSACTIVER", on: "RÉACTIVER", out: "SORTIR", stories: "RÉCITS DU JOUR", pick: "Sélectionnez un récit.",
     allplat: "Toutes plateformes", allreg: "Toutes régions", go: "LANCER", kwtitle: "MOTS-CLÉS SUIVIS", srctitle: "FLUX RSS SUPPLÉMENTAIRES", add: "AJOUTER",
     srcnote: "Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont interrogés pour chaque mot-clé.", collect: "COLLECTER MAINTENANT",
     kw: "mot-clé", k_posts: "PUBLICATIONS 24 H", k_nar: "RÉCITS ACTIFS", k_alert: "PROPAGATION RAPIDE", k_high: "RISQUE ÉLEVÉ", k_src: "SOURCES", last: "dernière collecte",
@@ -15,7 +15,7 @@ const I18N = {
     save: "ENREGISTRER", clear: "EFFACER", saved: "Enregistré", regions: "Régions citées", posts: "Publications", hourly: "Publications par heure (48 h)", noresults: "Aucun résultat", nonew: "Aucune donnée : lancez une collecte (onglet Sources).",
     nokey: "clé absente", collecting: "Collecte en cours…", ago: "il y a", min: "min", h: "h", d: "j", by: "par", refutation: "Communiqué officiel" },
   en: { tagline: "PUBLIC NARRATIVE MONITORING", user: "USER ID", pass: "PASSWORD", code: "6-DIGIT CODE", enter: "ENTER", sub: "WATCH // PUBLIC NARRATIVES",
-    n_dash: "DASHBOARD", n_search: "SEARCH", n_config: "SOURCES", n_audit: "AUDIT LOG", alerttitle: "E-MAIL / SMS ALERTS", anote: "An alert goes out when an unqualified narrative crosses the recipient's threshold, then only if it worsens or after 12 h of silence. No personal data: title and counters.", test: "TEST", sent: "recent alerts", n_users: "ACCOUNTS", newuser: "NEW ACCOUNT", create: "CREATE", unote: "The password is generated and shown once, with the two-factor QR code.", scan: "Scan with FreeOTP, Aegis or Google Authenticator", pwonce: "Password (shown once)", reset: "NEW QR", off: "DISABLE", on: "ENABLE", out: "LOG OUT", stories: "TODAY'S NARRATIVES", pick: "Select a narrative.",
+    n_dash: "DASHBOARD", n_search: "SEARCH", n_config: "SOURCES", n_audit: "AUDIT LOG", n_refs: "REFUTATIONS", n_reports: "REPORTS", newref: "NEW REFUTATION", rep7: "7-DAY REPORT (PDF)", rep30: "30-DAY REPORT (PDF)", repnote: "A report is also produced automatically every week and kept below.", sugg: "Similar refutations", mkref: "CREATE A REFUTATION", norep: "No automatic report yet.", alerttitle: "E-MAIL / SMS ALERTS", anote: "An alert goes out when an unqualified narrative crosses the recipient's threshold, then only if it worsens or after 12 h of silence. No personal data: title and counters.", test: "TEST", sent: "recent alerts", n_users: "ACCOUNTS", newuser: "NEW ACCOUNT", create: "CREATE", unote: "The password is generated and shown once, with the two-factor QR code.", scan: "Scan with FreeOTP, Aegis or Google Authenticator", pwonce: "Password (shown once)", reset: "NEW QR", off: "DISABLE", on: "ENABLE", out: "LOG OUT", stories: "TODAY'S NARRATIVES", pick: "Select a narrative.",
     allplat: "All platforms", allreg: "All regions", go: "RUN", kwtitle: "TRACKED KEYWORDS", srctitle: "EXTRA RSS FEEDS", add: "ADD",
     srcnote: "Official sources only: APIs and public feeds. Google News and GDELT are queried for every keyword.", collect: "COLLECT NOW",
     kw: "keyword", k_posts: "POSTS 24 H", k_nar: "ACTIVE NARRATIVES", k_alert: "FAST SPREAD", k_high: "HIGH RISK", k_src: "SOURCES", last: "last collection",
@@ -60,12 +60,13 @@ function showApp() {
   $("#whoami").textContent = `${me.user} · ${me.role.toUpperCase()}`;
   $$("[data-role]").forEach(b => b.classList.toggle("hidden", !b.dataset.role.split(",").includes(me.role)));
   $$(".admin-only").forEach(b => b.classList.toggle("hidden", me.role !== "admin"));
+  $$(".analyst-only").forEach(b => b.classList.toggle("hidden", me.role === "lecteur"));
   go("dash"); clearInterval(timer); timer = setInterval(() => { if (!$("#v-dash").classList.contains("hidden")) loadDash(true); }, 60000);
 }
 function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   $$(".view").forEach(s => s.classList.toggle("hidden", s.id !== "v-" + v));
-  if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "audit") loadAudit(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
+  if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "audit") loadAudit(); if (v === "refs") loadRefs(); if (v === "reports") loadReports(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
@@ -95,6 +96,8 @@ async function loadDetail(id) {
       ${n.qualified_by ? `<span class="chip">${t.by} ${esc(n.qualified_by)}</span>` : ""}
       ${n.refutation_url ? `<a class="chip" href="${safeUrl(n.refutation_url)}" target="_blank" rel="noopener noreferrer">${t.refutation} ↗</a>` : ""}</div>
     ${n.note ? `<div class="note">${esc(n.note)}</div>` : ""}
+    ${d.suggestions && d.suggestions.length ? `<div class="ptitle"><span>${t.sugg}</span></div>` + d.suggestions.map(r => `<div class="post"><b>${esc(r.title)}</b> <small>${Math.round(r.similarity * 100)} %</small>
+      ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">↗</a>` : ""}${r.body ? `<small>${esc(r.body.slice(0, 220))}</small>` : ""}</div>`).join("") : ""}
     <div class="ptitle"><span>${t.hourly}</span></div>
     <div class="bars">${d.hourly.map(v => `<i style="height:${Math.max(4, v / max * 100)}%" title="${v}"></i>`).join("")}</div>
     ${d.regions.length ? `<div class="ptitle"><span>${t.regions}</span></div><div class="row">${d.regions.map(r => `<span class="chip">${esc(r.region)} · ${r.n}</span>`).join("")}</div>` : ""}
@@ -152,6 +155,20 @@ async function loadAlerts() {
   $$("#rlist [data-t]").forEach(b => b.onclick = async () => { try { await api(`/api/recipients/${b.dataset.t}/test`, { method: "POST" }); b.textContent = "✓"; } catch (e) { alert(e.message); } });
 }
 $("#rform").onsubmit = async e => { e.preventDefault(); try { await api("/api/recipients", { method: "POST", body: JSON.stringify({ kind: $("#rk").value, address: $("#ra").value, min_level: $("#rl").value }) }); $("#ra").value = ""; loadAlerts(); } catch (er) { alert(er.message); } };
+async function loadRefs(e) {
+  e && e.preventDefault();
+  const d = await api("/api/refutations?q=" + encodeURIComponent($("#rsq").value)), t = T();
+  $("#rflist").innerHTML = d.refutations.length ? d.refutations.map(r => `<div class="post"><b>${esc(r.title)}</b>
+    ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">↗</a>` : ""}${me.role === "admin" ? ` <button data-x="${r.id}">✕</button>` : ""}
+    ${r.body ? `<small>${esc(r.body)}</small>` : ""}<small>${t.by} ${esc(r.by)} · ${new Date(r.created * 1000).toLocaleDateString(lang)}</small></div>`).join("") : `<div class="empty">${t.noresults}</div>`;
+  $$("#rflist [data-x]").forEach(b => b.onclick = async () => { await api("/api/refutations/" + b.dataset.x, { method: "DELETE" }); loadRefs(); });
+}
+$("#rsform").onsubmit = loadRefs;
+$("#rfform").onsubmit = async e => { e.preventDefault(); try { await api("/api/refutations", { method: "POST", body: JSON.stringify({ title: $("#rft").value, body: $("#rfb").value, url: $("#rfu").value }) }); $("#rfform").reset(); loadRefs(); } catch (er) { alert(er.message); } };
+async function loadReports() {
+  const d = await api("/api/reports"), t = T();
+  $("#replist").innerHTML = d.reports.length ? d.reports.map(n => `<div class="item"><a href="/api/reports/${encodeURIComponent(n)}">${esc(n)}</a></div>`).join("") : `<div class="note">${t.norep}</div>`;
+}
 async function loadAudit() {
   const d = await api("/api/audit");
   $("#auditlist").innerHTML = d.entries.map(e => `<div class="log"><span>${new Date(e.ts * 1000).toLocaleString(lang)}</span><b>${esc(e.user)}</b><span>${esc(e.action)}</span><span>${esc(e.detail)}</span></div>`).join("");
