@@ -28,9 +28,9 @@ const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_
 const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS").replace(/\bqr\b/g, "QR"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
-Object.assign(I18N.fr, { tm_t: "Machine à remonter le temps", tm_live: "En direct", tm_live_l: "EN DIRECT", tm_replay: "REJEU", tm_note: "Reconstitué à partir des dates de publication (fenêtre glissante de {w} h). Les récits sont ceux d’aujourd’hui.", tm_loading: "Chargement de l’historique…", tm_sliding: "glissantes", tm_new: "Nouvelles", tm_lasth: "dans l’heure", tm_sub: "Rejeu : l’état de la carte à l’heure indiquée. Revenez à « En direct » pour les données actuelles.", tm_empty: "Aucune publication à cette heure.", alertw: "Alerte", lvl: "niv.", l_light: "Fond clair", l_rcol: "Couleur par région", searching: "Recherche en cours…", resw: "résultats", seenar: "voir le récit", nohint: "La recherche ignore les accents et la casse ; tous les mots saisis doivent apparaître dans le titre ou le résumé.", on_: "actif", off_: "non configuré", smtp_help: "Pour envoyer des e-mails, définissez SMTP_HOST et SMTP_FROM (et SMTP_USER, SMTP_PASSWORD, SMTP_PORT si besoin) dans l’environnement du serveur, puis redémarrez.", sms_help: "Pour les SMS, définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_FROM, ou SMS_WEBHOOK_URL.", conn_help: "Les clés se définissent dans l’environnement du serveur : YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Sans clé, seules la presse et les flux RSS sont collectés.", norecip: "Aucun destinataire : ajoutez une adresse ci-dessous.", nosrc: "Aucun flux supplémentaire.", noref: "Aucun démenti enregistré. Créez-en un avec le formulaire : il sera proposé automatiquement sur les récits proches.", unloc: "publications sans lieu identifié", live: "En direct", l_nb: "Pays voisins", l_city: "Villes", l_grid: "Grille", l_sweep: "Balayage", noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
+Object.assign(I18N.fr, { l_refresh: "Collecter maintenant", n_live: "Flux en direct", l_1h: "dernière heure", l_24: "24 heures", l_srcn: "médias actifs (24 h)", l_col: "dernière collecte", l_allsrc: "Tous les médias", l_rel: "Pertinents seulement", l_filter: "Filtrer les titres…", l_pubs: "Publications", l_media: "Médias suivis", l_feeds: "État des flux RSS", tm_t: "Machine à remonter le temps", tm_live: "En direct", tm_live_l: "EN DIRECT", tm_replay: "REJEU", tm_note: "Reconstitué à partir des dates de publication (fenêtre glissante de {w} h). Les récits sont ceux d’aujourd’hui.", tm_loading: "Chargement de l’historique…", tm_sliding: "glissantes", tm_new: "Nouvelles", tm_lasth: "dans l’heure", tm_sub: "Rejeu : l’état de la carte à l’heure indiquée. Revenez à « En direct » pour les données actuelles.", tm_empty: "Aucune publication à cette heure.", alertw: "Alerte", lvl: "niv.", l_light: "Fond clair", l_rcol: "Couleur par région", searching: "Recherche en cours…", resw: "résultats", seenar: "voir le récit", nohint: "La recherche ignore les accents et la casse ; tous les mots saisis doivent apparaître dans le titre ou le résumé.", on_: "actif", off_: "non configuré", smtp_help: "Pour envoyer des e-mails, définissez SMTP_HOST et SMTP_FROM (et SMTP_USER, SMTP_PASSWORD, SMTP_PORT si besoin) dans l’environnement du serveur, puis redémarrez.", sms_help: "Pour les SMS, définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_FROM, ou SMS_WEBHOOK_URL.", conn_help: "Les clés se définissent dans l’environnement du serveur : YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Sans clé, seules la presse et les flux RSS sont collectés.", norecip: "Aucun destinataire : ajoutez une adresse ci-dessous.", nosrc: "Aucun flux supplémentaire.", noref: "Aucun démenti enregistré. Créez-en un avec le formulaire : il sera proposé automatiquement sur les récits proches.", unloc: "publications sans lieu identifié", live: "En direct", l_nb: "Pays voisins", l_city: "Villes", l_grid: "Grille", l_sweep: "Balayage", noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
   h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "en propagation", h_high: "à risque élevé", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs période précédente" });
-Object.assign(I18N.en, { tm_t: "Time machine", tm_live: "Live", tm_live_l: "LIVE", tm_replay: "REPLAY", tm_note: "Rebuilt from publication dates ({w} h sliding window). Narratives are today’s grouping.", tm_loading: "Loading history…", tm_sliding: "sliding", tm_new: "New", tm_lasth: "in the hour", tm_sub: "Replay: the map as it stood at the time shown. Go back to “Live” for current data.", tm_empty: "No posts at this hour.", alertw: "Alert", lvl: "lvl", l_light: "Light map", l_rcol: "Colour per region", searching: "Searching…", resw: "results", seenar: "view narrative", nohint: "Search ignores accents and case; every word typed must appear in the title or summary.", on_: "active", off_: "not configured", smtp_help: "To send e-mails, set SMTP_HOST and SMTP_FROM (plus SMTP_USER, SMTP_PASSWORD, SMTP_PORT if needed) in the server environment, then restart.", sms_help: "For SMS, set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM, or SMS_WEBHOOK_URL.", conn_help: "Keys go in the server environment: YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Without keys only press and RSS feeds are collected.", norecip: "No recipient: add an address below.", nosrc: "No extra feed.", noref: "No refutation yet. Create one with the form: it will be suggested on similar narratives.", unloc: "posts with no place identified", live: "Live", l_nb: "Neighbours", l_city: "Cities", l_grid: "Grid", l_sweep: "Sweep", noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
+Object.assign(I18N.en, { l_refresh: "Collect now", n_live: "Live wire", l_1h: "last hour", l_24: "24 hours", l_srcn: "active outlets (24 h)", l_col: "last collection", l_allsrc: "All outlets", l_rel: "Relevant only", l_filter: "Filter titles…", l_pubs: "Posts", l_media: "Followed outlets", l_feeds: "RSS feed status", tm_t: "Time machine", tm_live: "Live", tm_live_l: "LIVE", tm_replay: "REPLAY", tm_note: "Rebuilt from publication dates ({w} h sliding window). Narratives are today’s grouping.", tm_loading: "Loading history…", tm_sliding: "sliding", tm_new: "New", tm_lasth: "in the hour", tm_sub: "Replay: the map as it stood at the time shown. Go back to “Live” for current data.", tm_empty: "No posts at this hour.", alertw: "Alert", lvl: "lvl", l_light: "Light map", l_rcol: "Colour per region", searching: "Searching…", resw: "results", seenar: "view narrative", nohint: "Search ignores accents and case; every word typed must appear in the title or summary.", on_: "active", off_: "not configured", smtp_help: "To send e-mails, set SMTP_HOST and SMTP_FROM (plus SMTP_USER, SMTP_PASSWORD, SMTP_PORT if needed) in the server environment, then restart.", sms_help: "For SMS, set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM, or SMS_WEBHOOK_URL.", conn_help: "Keys go in the server environment: YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Without keys only press and RSS feeds are collected.", norecip: "No recipient: add an address below.", nosrc: "No extra feed.", noref: "No refutation yet. Create one with the form: it will be suggested on similar narratives.", unloc: "posts with no place identified", live: "Live", l_nb: "Neighbours", l_city: "Cities", l_grid: "Grid", l_sweep: "Sweep", noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
   h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "spreading", h_high: "high risk", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous period" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
@@ -76,7 +76,7 @@ function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   closeDetail(); document.body.classList.toggle("on-dash", v === "dash");
   $$(".view").forEach(s => s.classList.toggle("hidden", s.id !== "v-" + v));
-  if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "audit") loadAudit(); if (v === "refs") loadRefs(); if (v === "reports") loadReports(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
+  if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "live") loadLive(); if (v === "audit") loadAudit(); if (v === "refs") loadRefs(); if (v === "reports") loadReports(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
@@ -140,7 +140,7 @@ function drawMap(list, hot) {
     p.onmousemove = e => { const b = wrap.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 220) + "px"; tip.style.top = (e.clientY - b.top + 14) + "px";
       tip.innerHTML = `<b>${esc(p.dataset.r)}</b> · ${p.dataset.n} ${t.postsw}`; tip.classList.add("on"); };
     p.onmouseleave = () => tip.classList.remove("on");
-    p.onclick = () => { go("search"); fillRegions(); $("#sreg").value = p.dataset.r; runSearch(); };
+    p.onclick = () => loadRegion(p.dataset.r);
   });
 }
 function activity(d) {
@@ -298,6 +298,159 @@ const HUDS = ["cyan", "matrix"];
 function applyHud() { const m = localStorage.getItem("argus_hud") || "cyan"; document.documentElement.dataset.hud = m; $("#hud").textContent = m.toUpperCase(); }
 $("#hud").onclick = () => { const m = localStorage.getItem("argus_hud") || "cyan"; localStorage.setItem("argus_hud", HUDS[(HUDS.indexOf(m) + 1) % HUDS.length]); applyHud(); };
 applyHud();
+
+/* ---------- helpers for exact times */
+const L = (fr, en) => lang === "fr" ? fr : en;
+const pad2 = n => String(n).padStart(2, "0");
+const hm = ts => { const d = new Date(ts * 1000); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
+const dmy = ts => new Date(ts * 1000).toLocaleDateString(lang, { day: "2-digit", month: "short" }).replace(".", "");
+const fullTime = ts => new Date(ts * 1000).toLocaleString(lang, { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const isoTime = ts => new Date(ts * 1000).toISOString().replace(".000Z", "Z");
+function dur(sec) { sec = Math.abs(Math.round(sec)); if (sec < 60) return sec + " s"; if (sec < 3600) return Math.round(sec / 60) + " min"; if (sec < 86400) return Math.floor(sec / 3600) + " h " + pad2(Math.round(sec % 3600 / 60)); return Math.floor(sec / 86400) + " j " + Math.floor(sec % 86400 / 3600) + " h"; }
+const plat = p => ({ presse: L("presse", "press"), rss: "RSS", youtube: "YouTube", telegram: "Telegram" }[p] || p);
+
+/* ---------- drawer stack: a drawer opened from another can go back to it */
+let DRAWBACK = null;
+function drawerBase(html, back) {
+  DRAWBACK = back || null;
+  const d = $("#detail");
+  d.innerHTML = `<button class="close" id="dclose" aria-label="Fermer">×</button>${back ? `<button class="mini back" id="dback">← ${L("Retour", "Back")}</button>` : ""}` + html;
+  $("#dclose").onclick = closeDetail; if (back) $("#dback").onclick = back;
+  d.classList.add("open"); $("#scrim").classList.add("on"); d.scrollTop = 0;
+}
+const kv = (k, v) => v === "" || v == null ? "" : `<div class="kv"><span>${k}</span><div>${v}</div></div>`;
+
+/* ---------- atomic view of one publication */
+async function loadItem(url, back) {
+  let d;
+  try { d = await api("/api/item?url=" + encodeURIComponent(url)); } catch (e) { if (e.message !== "auth") toast(e.message, "err"); return; }
+  const n = d.narrative, o = d.outlet;
+  const when = s => s ? `${hm(s)} · ${dmy(s)}` : "—";
+  const mini = x => x ? `<a href="#" class="item-open" data-u="${esc(x.url)}">${esc(x.title)}</a> <small>${when(x.published)}</small>` : "";
+  drawerBase(`
+    <div class="kick">${L("Publication", "Publication")} · ${esc(plat(d.platform))}</div>
+    <h3>${esc(d.title)}</h3>
+    <div class="row">
+      <span class="chip ${d.kept ? "ok" : "off"}">${d.kept ? L("Retenue par l’analyse", "Kept by the analysis") : L("Hors filtre (affichée sur le flux seulement)", "Filtered out (wire only)")}</span>
+      <span class="chip">${L("Langue", "Language")} : ${d.lang === "?" ? L("indéterminée", "unknown") : d.lang.toUpperCase()}</span>
+      ${d.region ? `<span class="chip" style="color:${REGCOL[d.region] || "inherit"}">${esc(d.region)}</span>` : `<span class="chip">${L("Aucun lieu", "No place")}</span>`}
+    </div>
+    <div class="row"><a class="btn" href="${safeUrl(d.url)}" target="_blank" rel="noopener noreferrer">${L("Ouvrir l’article ↗", "Open the article ↗")}</a><button class="mini" id="copyurl">${L("Copier le lien", "Copy link")}</button></div>
+
+    <div class="sec">${L("Identité", "Identity")}</div>
+    ${kv(L("Média / compte", "Outlet / account"), `<b>${esc(d.source)}</b>`)}
+    ${kv(L("Plateforme", "Platform"), esc(plat(d.platform)))}
+    ${kv(L("Domaine", "Domain"), `${esc(d.domain)}${d.via_google_news ? `<br><small>${L("Lien de redirection Google Actualités : l’article se trouve chez", "Google News redirect: the article is at")} ${esc(d.source)}.</small>` : ""}`)}
+    ${kv(L("Lien complet", "Full link"), `<code>${esc(d.url)}</code>`)}
+    ${kv(L("Identifiant", "Identifier"), d.post_id ? `post #${d.post_id}` : L("flux uniquement (non analysée)", "wire only (not analysed)"))}
+
+    <div class="sec">${L("Chronologie exacte", "Exact timeline")}</div>
+    ${kv(L("Publiée le", "Published"), `${esc(fullTime(d.published))}<br><code>${isoTime(d.published)}</code>`)}
+    ${kv(L("Ancienneté", "Age"), dur(d.age_s))}
+    ${kv(L("Détectée par ARGUS", "Seen by ARGUS"), `${esc(fullTime(d.fetched))}<br><code>${isoTime(d.fetched)}</code>`)}
+    ${kv(L("Délai de détection", "Detection delay"), d.delay_s >= 0 ? dur(d.delay_s) : L("avant publication déclarée (horloge du média)", "before declared publication (outlet clock)"))}
+
+    <div class="sec">${L("Contenu", "Content")}</div>
+    ${d.summary ? `<blockquote class="quote">${esc(d.summary)}</blockquote>` : `<div class="note">${L("Le flux ne fournit pas de résumé pour cette publication.", "The feed gives no summary for this item.")}</div>`}
+    ${kv(L("Titre", "Title"), `${d.title_words} ${L("mots", "words")}, ${d.title.length} ${L("caractères", "characters")}`)}
+    ${kv(L("Résumé", "Summary"), d.summary ? `${d.chars} ${L("caractères", "characters")}` : "")}
+    ${kv(L("Catégories du flux", "Feed categories"), d.tags.length ? d.tags.map(t => `<span class="chip">${esc(t)}</span>`).join(" ") : `<small>${L("aucune déclarée", "none declared")}</small>`)}
+
+    <div class="sec">${L("Analyse ARGUS", "ARGUS analysis")}</div>
+    ${kv(L("Pertinence", "Relevance"), d.matched_keywords.length ? d.matched_keywords.map(k => `<span class="chip ok">${esc(k)}</span>`).join(" ") + `<br><small>${L("Mots-clés suivis qui correspondent (sur", "Matching tracked keywords (out of")} ${d.tracked_keywords}).</small>` : `<small>${d.kept ? L("Trouvée par la recherche de mots-clés de la plateforme (le texte complet, non visible ici, contenait le mot-clé).", "Found by the platform’s keyword search (the full text, not visible here, held the keyword).") : L("Aucun des", "None of the") + " " + d.tracked_keywords + " " + L("mots-clés suivis n’apparaît dans le titre ou le résumé : elle reste sur le flux mais n’entre pas dans l’analyse.", "tracked keywords appears in the title or summary: it stays on the wire but is not analysed.")}</small>`)}
+    ${kv(L("Lieu détecté", "Place detected"), d.region_why ? `« ${esc(d.region_why.term)} » → <b>${esc(d.region_why.region)}</b>` : `<small>${L("aucun lieu reconnu dans le titre ni le résumé : la publication n’apparaît sur aucune région de la carte.", "no known place in the title or summary: it appears on no region of the map.")}</small>`)}
+    ${kv(L("Vectorisation", "Embedding"), d.has_embedding ? L("oui (sens du texte, 384 dimensions)", "yes (text meaning, 384 dimensions)") : L("non", "no"))}
+
+    ${n ? `<div class="sec">${L("Récit", "Narrative")}</div>
+      ${kv(L("Récit", "Narrative"), `<a href="#" id="tonarr">${esc(n.label)}</a>`)}
+      ${kv(L("Statut", "Status"), n.status ? `<span class="st st-${esc(n.status)}">${esc(T().status[n.status] || n.status)}</span>${n.qualified_by ? ` <small>${L("par", "by")} ${esc(n.qualified_by)}</small>` : ""}` : L("non qualifié", "unqualified"))}
+      ${kv(L("Position", "Position"), `${n.rank}${lang === "fr" ? (n.rank === 1 ? "ʳᵉ" : "ᵉ") : ""} ${L("publication sur", "post out of")} ${n.total} · ${n.sources} ${n.sources > 1 ? T().srcs : T().srcs.replace(/s$/, "")}`)}
+      ${kv(L("Première apparition", "First seen"), n.first ? `${esc(n.first.source)} · ${when(n.first.published)}` : "")}
+      ${kv(L("Proximité avec le récit", "Closeness to the narrative"), n.sim_centre != null ? `<span class="sim ${n.sim_centre >= 70 ? "hi" : n.sim_centre >= 55 ? "mid" : "lo"}">${n.sim_centre} %</span>` : "")}
+      ${n.others.length ? `<div class="sub2">${L("Autres publications du récit", "Other posts in the narrative")}</div>` + n.others.map(x => `<div class="mate"><div>${mini(x)}<br><small>${esc(x.source)}</small></div>${x.sim != null ? `<span class="sim ${x.sim >= 70 ? "hi" : x.sim >= 55 ? "mid" : "lo"}">${x.sim} %</span>` : ""}</div>`).join("") : ""}` : ""}
+
+    ${d.twins.length ? `<div class="sec">${L("Reprises et titres proches", "Relays and near-identical titles")} (${d.twins.length})</div>` + d.twins.map(x => `<div class="mate"><div>${mini(x)}<br><small>${esc(x.source)}</small></div><span class="sim ${x.sim >= 80 ? "hi" : "mid"}">${x.sim} %</span></div>`).join("") : ""}
+
+    <div class="sec">${L("Le média", "The outlet")}</div>
+    ${kv(L("Publications", "Posts"), `${o.n24} ${L("sur 24 h", "in 24 h")} · ${o.n7} ${L("sur 7 jours", "in 7 days")}`)}
+    ${kv(L("Retenues par l’analyse", "Kept by the analysis"), `${o.kept7} / ${o.n7}${o.n7 ? ` (${Math.round(o.kept7 * 100 / o.n7)} %)` : ""}`)}
+    ${kv(L("Dernière publication", "Last post"), o.last ? `${when(o.last)} · ${ago(o.last)}` : "")}
+    ${o.feed_ok != null ? kv(L("Flux RSS", "RSS feed"), `${o.feed_ok ? `<span class="chip ok">${L("lu normalement", "read normally")}</span>` : `<span class="chip off">${L("en erreur", "failing")}</span> <small>${esc(o.feed_error || "")}</small>`} <small>${L("relevé à", "read at")} ${hm(o.feed_last)}</small>`) : ""}
+    ${kv(L("Publication précédente du média", "Previous post by this outlet"), mini(o.prev))}
+    ${kv(L("Publication suivante du média", "Next post by this outlet"), mini(o.next))}
+    <div class="note">${L("Les noms d’auteurs et les comptes personnels ne sont pas conservés, par conception. Pour YouTube et Telegram, le compte est un pseudonyme irréversible.", "Author names and personal accounts are not kept, by design. For YouTube and Telegram the account is an irreversible pseudonym.")}</div>
+  `, back);
+  $("#copyurl").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(d.url).then(() => toast(L("Lien copié", "Link copied"))); };
+  if (n) $("#tonarr").onclick = e => { e.preventDefault(); selected = n.id; loadDetail(n.id); };
+  $$("#detail .item-open").forEach(a => a.onclick = e => { e.preventDefault(); loadItem(a.dataset.u, () => loadItem(url, back)); });
+}
+
+/* ---------- a region: what was published, by whom, when */
+async function loadRegion(name) {
+  let d;
+  try { d = await api("/api/region?name=" + encodeURIComponent(name) + "&days=" + (days === 1 ? 1 : 7)); } catch (e) { if (e.message !== "auth") toast(e.message, "err"); return; }
+  const col = REGCOL[name] || "var(--acc)", srcs = {}; d.posts.forEach(p => srcs[p.source] = (srcs[p.source] || 0) + 1);
+  const top = Object.entries(srcs).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...d.daily), last = d.posts[0];
+  const kept = d.posts.filter(p => p.kept).length;
+  const back = () => loadRegion(name);
+  drawerBase(`
+    <div class="kick" style="color:${col}">${L("Région", "Region")} · ${d.days === 1 ? L("24 heures", "24 hours") : L("7 jours", "7 days")}</div>
+    <h3><span class="dot" style="background:${col}"></span>${esc(name)}</h3>
+    <div class="stats4"><div><b>${d.posts.length}</b><span>${T().postsw}</span></div><div><b>${top.length}</b><span>${T().srcs}</span></div><div><b>${d.narratives.length}</b><span>${L("récits", "narratives")}</span></div><div><b>${last ? hm(last.published) : "–"}</b><span>${L("dernière", "latest")}</span></div></div>
+    ${d.posts.length ? `<div class="bars">${d.daily.map(v => `<i style="height:${Math.max(4, v / mx * 100)}%;background:${col}" title="${v}"></i>`).join("")}</div>` : ""}
+    <div class="note">${L("Une publication compte pour une région quand son titre ou son résumé cite un lieu de cette région. ", "A post counts for a region when its title or summary names a place in it. ")}${d.posts.length ? `${kept} ${L("sur", "of")} ${d.posts.length} ${L("sont retenues par l’analyse.", "are kept by the analysis.")}` : ""}</div>
+    ${d.narratives.length ? `<div class="sec">${L("Récits concernés", "Narratives involved")}</div>` + d.narratives.map(x => `<div class="mate"><div><a href="#" class="nar-open" data-n="${x.id}">${esc(x.label)}</a>${x.status ? ` <span class="st st-${esc(x.status)}">${esc(T().status[x.status] || "")}</span>` : ""}</div><span class="chip">${x.n}</span></div>`).join("") : ""}
+    ${top.length ? `<div class="sec">${L("Qui publie sur cette région", "Who publishes about this region")}</div><div class="row">${top.map(([s, n]) => `<span class="chip">${esc(s)} · ${n}</span>`).join("")}</div>` : ""}
+    <div class="sec">${L("Publications", "Posts")}</div>
+    ${d.posts.length ? d.posts.map(p => itemRow(p)).join("") : `<div class="empty">${L("Aucune publication ne cite un lieu de cette région sur la période.", "No post names a place in this region over the period.")}<br><small>${L("La plupart des articles ne citent aucun lieu précis ; ils apparaissent dans le flux en direct mais pas sur la carte.", "Most articles name no precise place; they appear on the live feed but not on the map.")}</small></div>`}
+    <div class="row"><button class="mini" id="reglive">${L("Voir dans le flux en direct", "Open in the live feed")}</button></div>
+  `);
+  $$("#detail .item-open").forEach(a => a.onclick = e => { e.preventDefault(); loadItem(a.dataset.u, back); });
+  $$("#detail .nar-open").forEach(a => a.onclick = e => { e.preventDefault(); selected = +a.dataset.n; loadDetail(selected); });
+  $("#reglive").onclick = () => { closeDetail(); go("live"); $("#lreg").value = name; loadLive(); };
+}
+function itemRow(p, withRegion) {
+  return `<div class="irow"><div class="it-time"><b>${hm(p.published)}</b><small>${dmy(p.published)}</small></div>
+    <div class="it-body"><a href="#" class="item-open" data-u="${esc(p.url)}">${esc(p.title)}</a>
+      <small><b>${esc(p.source)}</b> · ${esc(plat(p.platform))}${withRegion && p.region ? ` · <span style="color:${REGCOL[p.region] || "inherit"}">${esc(p.region)}</span>` : ""} · ${ago(p.published)}</small></div>
+    <span class="chip ${p.kept ? "ok" : "off"}" title="${p.kept ? L("Retenue par l’analyse", "Kept by the analysis") : L("Hors filtre", "Filtered out")}">${p.kept ? L("pertinent", "relevant") : L("hors filtre", "filtered")}</span></div>`;
+}
+
+/* ---------- live wire: every article read from the followed media */
+let LIVE = { seen: new Set(), timer: null, items: [] };
+async function loadLive() {
+  if (!$("#lsrc").dataset.ready) {
+    $("#lsrc").dataset.ready = 1;
+    REGIONS.forEach(r => $("#lreg").add(new Option(r, r)));
+    ["#lsrc", "#lreg", "#lhrs", "#lrel"].forEach(id => $(id).onchange = () => loadLive());
+    $("#lq").oninput = () => drawLive();
+    $("#lrefresh").onclick = async () => { const b = $("#lrefresh"), t0 = b.textContent; b.disabled = true; b.textContent = T().collecting; try { const r = await api("/api/collect", { method: "POST" }); toast(`${r.fetched} ${L("articles lus", "items read")}, ${r.added} ${L("nouveaux retenus", "new kept")}`); } catch (e) { toast(e.message, "err"); } b.disabled = false; b.textContent = t0; loadLive(true); };
+  }
+  clearInterval(LIVE.timer); LIVE.timer = setInterval(() => { if (!$("#v-live").classList.contains("hidden")) loadLive(true); }, 30000);
+  const p = new URLSearchParams({ hours: $("#lhrs").value, limit: 300 });
+  if ($("#lsrc").value) p.set("source", $("#lsrc").value); if ($("#lreg").value) p.set("region", $("#lreg").value); if ($("#lrel").checked) p.set("relevant", "true");
+  let d, m;
+  try { [d, m] = await Promise.all([api("/api/feed?" + p), api("/api/media")]); } catch (e) { if (e.message !== "auth") $("#lfeed").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  $("#l1h").textContent = d.last_hour; $("#l24").textContent = d.last_24h;
+  $("#lsrcn").textContent = m.sources.filter(s => s.n24 > 0).length; $("#lcol").textContent = d.last_collect ? ago(d.last_collect) : "–";
+  // outlet list in the filter, keeping the current choice
+  const cur = $("#lsrc").value; $("#lsrc").length = 1; m.sources.forEach(s => $("#lsrc").add(new Option(`${s.source} (${s.n7})`, s.source))); $("#lsrc").value = cur;
+  LIVE.fresh = new Set(d.items.map(i => i.url).filter(u => LIVE.seen.size && !LIVE.seen.has(u)));
+  LIVE.items = d.items; d.items.forEach(i => LIVE.seen.add(i.url));
+  drawLive();
+  const mx = Math.max(1, ...m.sources.map(s => s.n7));
+  $("#lmedia").innerHTML = m.sources.length ? m.sources.map(s => `<div class="mrow" data-s="${esc(s.source)}"><div class="mn"><b>${esc(s.source)}</b><small>${esc(plat(s.platform))} · ${L("dernière", "last")} ${hm(s.last)} (${ago(s.last)})</small></div>
+    <div class="mb"><i style="width:${Math.max(3, s.n7 / mx * 100)}%"></i></div><div class="mc"><b>${s.n24}</b><small>24 h</small></div><div class="mc"><b>${s.n7}</b><small>7 j</small></div><div class="mc"><b>${s.n7 ? Math.round(s.kept7 * 100 / s.n7) : 0}%</b><small>${L("pert.", "rel.")}</small></div></div>`).join("") : `<div class="empty">${L("Aucune publication : lancez une collecte.", "Nothing yet: run a collection.")}</div>`;
+  $$("#lmedia .mrow").forEach(r => r.onclick = () => { $("#lsrc").value = r.dataset.s; loadLive(); });
+  $("#lfeeds").innerHTML = m.feeds.length ? m.feeds.map(f => `<div class="frow"><span class="tech ${f.ok ? "on" : "bad"}">${esc(f.label)}</span><small>${f.ok ? `${f.items} ${L("articles lus", "items read")}, ${f.kept} ${L("nouveaux retenus", "new kept")}` : esc(f.error || L("erreur", "error"))} · ${hm(f.last_fetch)}</small></div>`).join("") : `<div class="empty">${L("Aucun flux lu pour l’instant.", "No feed read yet.")}</div>`;
+}
+function drawLive() {
+  const q = $("#lq").value.trim().toLowerCase(), list = LIVE.items.filter(i => !q || (i.title + " " + i.source).toLowerCase().includes(q));
+  $("#lcount").textContent = `${list.length}${LIVE.items.length >= 300 ? "+" : ""} ${T().postsw}`;
+  let day = "";
+  $("#lfeed").innerHTML = list.length ? list.map(i => { const dd = dmy(i.published), head = dd !== day ? `<div class="dayhead">${new Date(i.published * 1000).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" })}</div>` : ""; day = dd; return head + itemRow(i, true).replace('class="irow"', `class="irow${LIVE.fresh && LIVE.fresh.has(i.url) ? " fresh" : ""}"`); }).join("") : `<div class="empty">${L("Aucune publication pour ces critères.", "No post for these filters.")}</div>`;
+  $$("#lfeed .item-open").forEach(a => a.onclick = e => { e.preventDefault(); loadItem(a.dataset.u, null); });
+}
 const LAYERS = JSON.parse(localStorage.getItem("argus_layers") || "{}");
 function layerOn(l) { return l === "light" ? LAYERS.light === true : LAYERS[l] !== false; }
 function applyLayers() { $$("#layers button").forEach(b => { const on = layerOn(b.dataset.l); b.classList.toggle("on", on); if (b.dataset.l !== "light" && b.dataset.l !== "rcol") $("#map").classList.toggle("no-" + b.dataset.l, !on); }); document.documentElement.dataset.map = layerOn("light") ? "light" : "dark"; }
@@ -329,7 +482,7 @@ async function loadDetail(id) {
       const others = new Set(ps.slice(1).map(p => p.source)); others.delete(first.source);
       const span = Math.max(1, Math.round((last.published - first.published) / 3600));
       const origin = `<div class="origin"><b>${t.origin}</b> ${esc(first.source)} · ${ago(first.published)}${others.size ? `<br><span>${t.spread} ${others.size} ${others.size > 1 ? t.srcs : t.srcs.replace(/s$/, "")} ${t.within} ${span} h</span>` : ""}</div>`;
-      return `<div class="sec">${t.timeline} (${ps.length})</div>${origin}<div class="tl">` + ps.map((p, i) => `<div class="ev ${i === 0 ? "first" : ""}"><i></i><div><a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>
+      return `<div class="sec">${t.timeline} (${ps.length})</div>${origin}<div class="tl">` + ps.map((p, i) => `<div class="ev ${i === 0 ? "first" : ""}"><i></i><div><a href="#" class="item-open" data-u="${esc(p.url)}">${esc(p.title)}</a>
         <small>${esc(p.source)} · ${esc(p.platform)}${p.region ? " · " + esc(p.region) : ""} · ${ago(p.published)}</small></div>
         <div class="evr">${p.sim != null ? `<span class="sim ${p.sim >= 70 ? "hi" : p.sim >= 55 ? "mid" : "lo"}" title="${t.prox}">${p.sim} %</span>` : ""}${canQ && ps.length > 1 ? `<button class="mini det" data-p="${p.id}">${t.detach}</button>` : ""}</div></div>`).join("") + "</div>";
     })()}
@@ -342,6 +495,7 @@ async function loadDetail(id) {
       <input id="qlink" placeholder="${t.link}" value="${esc(n.refutation_url || "")}">
       <div class="row"><button class="btn" id="qsave">${t.save}</button><button class="mini" id="qclear">${t.clear}</button><span id="qmsg" class="note"></span></div></div>` : ""}
 `;
+  $$("#detail .item-open").forEach(a => a.onclick = ev => { ev.preventDefault(); loadItem(a.dataset.u, () => loadDetail(id)); });
   $$("#detail .det").forEach(b => b.onclick = async () => { try { await api(`/api/post/${b.dataset.p}/detach`, { method: "POST" }); toast(t.detached); loadDash(true); loadDetail(id); } catch (e) { toast(e.message, "err"); } });
   $("#dclose").onclick = closeDetail; $("#detail").classList.add("open"); $("#scrim").classList.add("on");
   if (canQ) {
@@ -358,8 +512,9 @@ async function runSearch(e) {
   const p = new URLSearchParams({ q: $("#sq").value, from: $("#sfrom").value, to: $("#sto").value, platform: $("#splat").value, region: $("#sreg").value });
   try {
     const d = await api("/api/search?" + p);
-    box.innerHTML = d.results.length ? `<div class="note">${d.results.length}${d.results.length >= 200 ? "+" : ""} ${t.resw}</div>` + d.results.map(r => `<div class="post"><a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>
+    box.innerHTML = d.results.length ? `<div class="note">${d.results.length}${d.results.length >= 200 ? "+" : ""} ${t.resw}</div>` + d.results.map(r => `<div class="post"><a href="#" class="item-open" data-u="${esc(r.url)}">${esc(r.title)}</a>
       <small>${esc(r.source)} · ${esc(r.platform)}${r.region ? " · " + esc(r.region) : ""} · ${new Date(r.published * 1000).toLocaleString(lang)}${r.narrative_id ? ` · <a href="#" class="tonar" data-n="${r.narrative_id}">${t.seenar}</a>` : ""}</small></div>`).join("") : `<div class="empty">${t.noresults}<br><small>${t.nohint}</small></div>`;
+    $$("#sres .item-open").forEach(a => a.onclick = ev => { ev.preventDefault(); loadItem(a.dataset.u); });
     $$("#sres .tonar").forEach(a => a.onclick = ev => { ev.preventDefault(); selected = +a.dataset.n; loadDetail(selected); });
   } catch (err) { if (err.message !== "auth") box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }

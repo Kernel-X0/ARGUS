@@ -168,6 +168,13 @@ const REGIONS: &[(&str, &str)] = &[
     ("ndu", "Nord-Ouest"), ("bali", "Nord-Ouest"), ("fundong", "Nord-Ouest"), ("jakiri", "Nord-Ouest"), ("oku", "Nord-Ouest"), ("belo", "Nord-Ouest"), ("bafut", "Nord-Ouest")
 ];
 
+/// Same lookup as `region`, also returning the word that triggered it (shown to analysts as the reason).
+pub fn region_term(text: &str) -> Option<(&'static str, &'static str)> {
+    let flat = strip_accents(&text.to_lowercase());
+    let words: Vec<&str> = flat.split(|c: char| !(c.is_alphanumeric() || c == '-')).collect();
+    REGIONS.iter().find(|(k, _)| words.contains(k)).map(|(k, r)| (*k, *r))
+}
+
 /// Cameroonian region named in a text, from compound region names and main towns only.
 pub fn region(text: &str) -> Option<&'static str> {
     let flat = strip_accents(&text.to_lowercase());

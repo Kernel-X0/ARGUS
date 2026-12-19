@@ -29,6 +29,7 @@
     <div class="brand"><div class="wordmark sm">ARG<span>US</span></div><div class="wsub" data-i="tagline">Veille des récits publics</div></div>
     <nav id="nav">
       <button data-v="dash" class="on"><span data-i="n_dash">Tableau de bord</span></button>
+      <button data-v="live"><span data-i="n_live">Flux en direct</span></button>
       <button data-v="search"><span data-i="n_search">Recherche</span></button>
       <button data-v="refs"><span data-i="n_refs">Démentis</span></button>
       <button data-v="reports"><span data-i="n_reports">Rapports</span></button>
@@ -87,6 +88,24 @@
         <div id="list" class="list"></div>
       </div>
     </aside>
+  </section>
+
+  <section id="v-live" class="view hidden">
+    <div class="livehead sb-panel">
+      <div class="lstats"><div><b id="l1h">–</b><span data-i="l_1h">dernière heure</span></div><div><b id="l24">–</b><span data-i="l_24">24 heures</span></div><div><b id="lsrcn">–</b><span data-i="l_srcn">médias actifs (24 h)</span></div><div><b id="lcol">–</b><span data-i="l_col">dernière collecte</span></div></div>
+      <div class="lctl">
+        <select id="lsrc" aria-label="Média"><option value="" data-i="l_allsrc">Tous les médias</option></select>
+        <select id="lreg" aria-label="Région"><option value="" data-i="allreg">Toutes régions</option></select>
+        <select id="lhrs" aria-label="Période"><option value="6">6 h</option><option value="24">24 h</option><option value="48" selected>48 h</option><option value="168">7 jours</option></select>
+        <label class="chk"><input type="checkbox" id="lrel"><span data-i="l_rel">Pertinents seulement</span></label>
+        <input id="lq" data-ph="l_filter" placeholder="Filtrer les titres…"><button id="lrefresh" class="btn admin-only" data-i="l_refresh">Collecter maintenant</button>
+      </div>
+    </div>
+    <div class="livecols">
+      <div class="sb-panel"><div class="ph"><span class="sb-title" data-i="l_pubs">Publications</span><span id="lcount" class="mono dim"></span></div><div id="lfeed" class="lfeed"></div></div>
+      <div class="sb-panel"><div class="ph"><span class="sb-title" data-i="l_media">Médias suivis</span></div><div id="lmedia"></div>
+        <div class="ph" style="margin-top:18px"><span class="sb-title" data-i="l_feeds">État des flux RSS</span></div><div id="lfeeds"></div></div>
+    </div>
   </section>
 
   <section id="v-search" class="view hidden">

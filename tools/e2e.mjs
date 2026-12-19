@@ -52,7 +52,7 @@ ws.onmessage = m => {
 for (const m of ["Page.enable", "Runtime.enable", "Network.enable"]) await send(m);
 if (process.env.WIDTH) await send("Emulation.setDeviceMetricsOverride", { width: +process.env.WIDTH, height: +(process.env.HEIGHT || 900), deviceScaleFactor: 1, mobile: +process.env.WIDTH < 700 });
 let created = null;
-const nav = async v => { if (process.env.DEBUG) console.log("nav", v, await ev(`JSON.stringify({sy: scrollY, bar: document.querySelector(".bar").getBoundingClientRect().toJSON(), nav: document.querySelector("#nav").getBoundingClientRect().toJSON(), btn: document.querySelector("#nav [data-v=${v}]").getBoundingClientRect().toJSON()})`)); await click(`#nav [data-v="${v}"]`); await sleep(500); };
+const nav = async v => { if (process.env.DEBUG) console.log("nav", v, await ev(`JSON.stringify({sy: scrollY, bar: document.querySelector(".bar").getBoundingClientRect().toJSON(), nav: document.querySelector("#nav").getBoundingClientRect().toJSON(), btn: document.querySelector("#nav [data-v=${v}]").getBoundingClientRect().toJSON()})`)); await click(`#nav [data-v="${v}"]`); await waitFor(visible("#v-" + v), 4000); await sleep(350); };
 const visible = sel => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getBoundingClientRect().width > 0; })()`;
 
 await step("page de connexion", async () => { await send("Page.navigate", { url: base + "/" }); if (!(await waitFor(visible("#loginForm")))) throw new Error("formulaire absent"); await sleep(700); await shot("01-connexion"); });
@@ -104,6 +104,25 @@ await step("palette matrix puis retour cyan", async () => {
   await click("#hud"); await sleep(300); const back = await ev(`getComputedStyle(document.documentElement).getPropertyValue("--acc").trim()`); if (back === "#4ade80") throw new Error("retour au cyan impossible");
 });
 await step("fond de carte clair puis sombre", async () => { await nav("dash"); await click('#layers [data-l="light"]'); await sleep(300); if (await ev(`document.documentElement.dataset.map`) !== "light") throw new Error("fond clair non appliqué"); await shot("10-fond-clair"); await click('#layers [data-l="light"]'); await sleep(200); });
+
+await step("flux en direct : publications, médias, filtre, fiche atomique", async () => {
+  await nav("live"); if (!(await waitFor(`document.querySelectorAll("#lfeed .irow").length > 5`))) throw new Error("le flux n'affiche pas de publications");
+  if (!(await waitFor(`document.querySelectorAll("#lmedia .mrow").length > 3`))) throw new Error("aucun média listé");
+  const hour = await ev(`document.querySelector("#lfeed .it-time b").textContent`); if (!/^\d\d:\d\d$/.test(hour)) throw new Error("heure illisible : " + hour);
+  await shot("11-flux");
+  await click("#lfeed .item-open"); if (!(await waitFor(`document.querySelector("#detail").classList.contains("open") && document.querySelectorAll("#detail .kv").length >= 12`))) throw new Error("fiche de publication incomplète");
+  const txt = await ev(`document.querySelector("#detail").textContent`); for (const w of ["Publiée le", "Détectée par ARGUS", "Délai de détection", "Lien complet", "Le média"]) if (!txt.includes(w)) throw new Error("rubrique absente : " + w);
+  await sleep(400); await shot("12-fiche-publication");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await sleep(300);
+  const before = await ev(`document.querySelectorAll("#lfeed .irow").length`); await click("#lmedia .mrow"); await sleep(900);
+  const after = await ev(`document.querySelectorAll("#lfeed .irow").length`); if (!(after > 0 && after <= before)) throw new Error("le filtre par média ne change pas la liste");
+});
+await step("carte : un clic sur une région ouvre son panneau", async () => {
+  await nav("dash"); await sleep(700); await click("#map .land"); if (!(await waitFor(`document.querySelector("#detail").classList.contains("open") && document.querySelector("#detail h3")`))) throw new Error("aucun panneau de région");
+  const txt = await ev(`document.querySelector("#detail").textContent`); if (!txt.includes("Région") && !txt.includes("Region")) throw new Error("ce n'est pas un panneau de région"); await sleep(400); await shot("13-region");
+  if (await ev(`document.querySelectorAll("#detail .irow").length`) > 0) { await click("#detail .irow .item-open"); if (!(await waitFor(`document.querySelector("#dback")`))) throw new Error("pas de bouton retour depuis la fiche"); await click("#dback"); if (!(await waitFor(`document.querySelector("#detail h3 .dot")`))) throw new Error("le retour ne revient pas à la région"); }
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+});
 await step("téléchargement du rapport PDF", async () => { const r = await ev(`fetch("/api/report.pdf?days=7").then(async r => [r.status, r.headers.get("content-type"), (await r.arrayBuffer()).byteLength])`); if (r[0] !== 200 || r[1] !== "application/pdf" || r[2] < 1500) throw new Error(JSON.stringify(r)); });
 await step("changement de langue", async () => { await nav("dash"); await click("#lang"); await sleep(400); const t = await ev(`document.querySelector("#nav [data-v=dash]").textContent`); await click("#lang"); await sleep(300); if (!/dashboard/i.test(t)) throw new Error("libellé : " + t); });
 await step("déconnexion", async () => { await click("#logout"); if (!(await waitFor(visible("#loginForm")))) throw new Error("retour à la connexion impossible"); });

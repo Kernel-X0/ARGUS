@@ -13,6 +13,8 @@ pub struct NewPost {
     pub source: String,
     pub platform: &'static str,
     pub published: i64,
+    /// Categories declared by the feed for this article (comma separated); empty for other platforms.
+    pub tags: String,
 }
 
 pub fn client() -> reqwest::Client {
@@ -51,7 +53,8 @@ pub fn parse_feed(bytes: &[u8], default_source: &str, platform: &'static str) ->
             .map(|s| nlp::strip_html(&s))
             .unwrap_or_default();
         let published = e.published.or(e.updated).map(|d| d.timestamp()).unwrap_or_else(db::now);
-        out.push(NewPost { url, title, summary: summary.chars().take(600).collect(), source, platform, published });
+        let tags = e.categories.iter().map(|c| c.label.clone().unwrap_or_else(|| c.term.clone())).filter(|t| !t.trim().is_empty()).take(12).collect::<Vec<_>>().join(", ");
+        out.push(NewPost { url, title, summary: summary.chars().take(600).collect(), source, platform, published, tags });
     }
     out
 }
@@ -73,6 +76,7 @@ pub fn parse_gdelt(body: &str) -> Vec<NewPost> {
             source: a["domain"].as_str().unwrap_or("gdelt").to_string(),
             platform: "presse",
             published,
+            tags: String::new(),
         });
     }
     out
@@ -91,6 +95,11 @@ fn store_noting(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRul
         if p.published < oldest || p.published > now + 3600 {
             continue;
         }
+        // Everything read is kept on the wire (live page); only relevant items become analysed posts.
+        let _ = conn.execute(
+            "INSERT OR IGNORE INTO wire(url,title,source,platform,region,published,fetched,summary,tags) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![p.url, p.title, p.source, p.platform, nlp::region(&format!("{} {}", p.title, p.summary)), p.published, now, p.summary, p.tags],
+        );
         if !nlp::relevant(rules, &p.title, &p.summary, strict) {
             filtered += 1;
             if rejected.len() < 60 {
@@ -134,6 +143,7 @@ pub fn parse_youtube(body: &str) -> Vec<NewPost> {
             source: pseudonym("youtube", channel),
             platform: "youtube",
             published,
+            tags: String::new(),
         });
     }
     out
@@ -163,6 +173,7 @@ pub fn parse_telegram(body: &str) -> (Vec<NewPost>, Option<i64>) {
             source: pseudonym("telegram", &m["chat"]["id"].as_i64().unwrap_or(0).to_string()),
             platform: "telegram",
             published: m["date"].as_i64().unwrap_or_else(db::now),
+            tags: String::new(),
         });
     }
     (out, next)
@@ -229,24 +240,39 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
             tokio::time::sleep(std::time::Duration::from_secs(12)).await;
             res = http.get(&url).send().await;
         }
+        let mut failure: Option<String> = None;
         let body = match res {
             Ok(r) if r.status().is_success() => r.bytes().await.ok(),
             Ok(r) => {
+                failure = Some(format!("HTTP {}", r.status()));
                 rep.errors.push(format!("{label} : HTTP {}", r.status()));
                 None
             }
             Err(e) => {
-                rep.errors.push(format!("{label} : {}", e.without_url()));
+                let why = e.without_url().to_string();
+                rep.errors.push(format!("{label} : {why}"));
+                failure = Some(why);
                 None
             }
         };
+        let (mut items, mut kept) = (0usize, 0usize);
         if let Some(bytes) = body {
             let posts = if gdelt { parse_gdelt(&String::from_utf8_lossy(&bytes)) } else { parse_feed(&bytes, &label, platform) };
+            if posts.is_empty() {
+                failure = Some("flux vide ou illisible".into());
+            }
+            items = posts.len();
             rep.fetched += posts.len();
             let (a, f) = store_noting(&db.lock().unwrap(), posts, &rules, platform == "rss", &mut rep.rejected);
+            kept = a;
             rep.added += a;
             rep.filtered += f;
         }
+        let _ = db.lock().unwrap().execute(
+            "INSERT INTO feed_status(label,platform,last_fetch,ok,items,kept,error) VALUES (?1,?2,?3,?4,?5,?6,?7)
+             ON CONFLICT(label) DO UPDATE SET last_fetch=?3, ok=?4, items=?5, kept=?6, error=?7",
+            params![label, platform, db::now(), failure.is_none() as i64, items as i64, kept as i64, failure],
+        );
         if gdelt {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await; // GDELT asks for one request per 5 s
         }

@@ -33,11 +33,16 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS refutations(
             id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', url TEXT, narrative_id INTEGER,
             created_by TEXT NOT NULL, created INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS wire(
+            url TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT NOT NULL, platform TEXT NOT NULL, region TEXT, published INTEGER NOT NULL, fetched INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS wire_pub ON wire(published);
+         CREATE TABLE IF NOT EXISTS feed_status(
+            label TEXT PRIMARY KEY, platform TEXT NOT NULL, last_fetch INTEGER NOT NULL, ok INTEGER NOT NULL, items INTEGER NOT NULL DEFAULT 0, kept INTEGER NOT NULL DEFAULT 0, error TEXT);
          CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
     // Columns added after the first release: embeddings of posts, narratives (centre) and refutations.
-    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB")] {
+    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''")] {
         let has: bool = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{t}') WHERE name='{c}'"))?.exists([])?;
         if !has {
             conn.execute(&format!("ALTER TABLE {t} ADD COLUMN {c} {ty}"), [])?;
@@ -47,8 +52,30 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
     Ok(conn)
 }
 
+/// Direct feeds of Cameroonian news sites, checked to answer with valid RSS. Added once; the administrator
+/// can deactivate or delete any of them and it will not come back.
+pub const MEDIA_FEEDS: &[(&str, &str)] = &[
+    ("Actu Cameroun", "https://actucameroun.com/feed/"),
+    ("Journal du Cameroun", "https://www.journalducameroun.com/feed/"),
+    ("Data Cameroon", "https://datacameroon.com/feed/"),
+    ("Cameroon News Agency", "https://cameroonnewsagency.com/feed/"),
+    ("Mimi Mefo Info", "https://mimimefoinfos.com/feed/"),
+    ("237online", "https://www.237online.com/feed/"),
+    ("Cameroon Concord News", "https://cameroonconcordnews.com/feed/"),
+    ("Investir au Cameroun", "https://www.investiraucameroun.com/feed"),
+    ("Cameroon Intelligence Report", "https://cameroonintelligencereport.com/feed/"),
+];
+
 /// First-run keywords, taken from the specification's examples; the administrator edits them.
 fn seed(conn: &Connection) -> anyhow::Result<()> {
+    if meta_get(conn, "seed_media_v1").is_none() {
+        for (name, url) in MEDIA_FEEDS {
+            conn.execute("INSERT OR IGNORE INTO sources(name,kind,url) VALUES (?1,'rss',?2)", params![name, url])?;
+        }
+        // The wire starts with what is already stored, so the live page is never empty after an upgrade.
+        conn.execute("INSERT OR IGNORE INTO wire(url,title,source,platform,region,published,fetched,summary) SELECT url,title,source,platform,region,published,fetched,summary FROM posts", [])?;
+        meta_set(conn, "seed_media_v1", "1");
+    }
     let n: i64 = conn.query_row("SELECT COUNT(*) FROM keywords", [], |r| r.get(0))?;
     if n == 0 {
         for t in ["armée camerounaise", "BIR Cameroun", "Mindef Cameroun", "forces de défense Cameroun"] {
@@ -64,6 +91,7 @@ pub fn audit(conn: &Connection, user: &str, action: &str, detail: &str) {
 
 /// Contents are raw for 12 months, qualified narratives are kept (specification, section 7).
 pub fn purge_old(conn: &Connection) -> anyhow::Result<usize> {
+    let _ = conn.execute("DELETE FROM wire WHERE published < ?1", params![now() - 14 * 86_400]);
     let cutoff = now() - 365 * 86_400;
     let n = conn.execute(
         "DELETE FROM posts WHERE published < ?1 AND (narrative_id IS NULL OR narrative_id NOT IN (SELECT id FROM narratives WHERE status IS NOT NULL))",

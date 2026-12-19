@@ -251,6 +251,233 @@ async fn timeline(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<TlQuery>
     Ok(Json(json!({ "start": start, "end": end, "step": 3600, "window": window / 3600, "frames": frames, "labels": labels })))
 }
 
+#[derive(Deserialize)]
+struct FeedQ {
+    source: Option<String>,
+    region: Option<String>,
+    hours: Option<i64>,
+    relevant: Option<bool>,
+    limit: Option<i64>,
+}
+
+/// The wire: every article read from the followed media, newest first, with the hour it was published.
+async fn feed(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let since = db::now() - q.hours.unwrap_or(48).clamp(1, 336) * 3600;
+    let limit = q.limit.unwrap_or(150).clamp(1, 500);
+    let c = app.db.lock().unwrap();
+    let mut sql = String::from(
+        "SELECT w.title,w.url,w.source,w.platform,w.region,w.published,w.fetched,p.id IS NOT NULL,p.narrative_id
+         FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.published>=?1",
+    );
+    let mut args: Vec<Sql> = vec![Sql::Integer(since)];
+    for (col, v) in [("source", &q.source), ("region", &q.region)] {
+        if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
+            sql += &format!(" AND w.{col}=?");
+            args.push(Sql::Text(v.to_string()));
+        }
+    }
+    if q.relevant == Some(true) {
+        sql += " AND p.id IS NOT NULL";
+    }
+    sql += &format!(" ORDER BY w.published DESC LIMIT {limit}");
+    let mut st = c.prepare(&sql).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let items: Vec<Value> = st
+        .query_map(params_from_iter(args), |r| {
+            Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
+                       "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "fetched": r.get::<_, i64>(6)?, "kept": r.get::<_, bool>(7)?, "narrative_id": r.get::<_, Option<i64>>(8)? }))
+        })
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
+        .flatten()
+        .collect();
+    let now = db::now();
+    let count = |secs: i64| -> i64 { c.query_row("SELECT COUNT(*) FROM wire WHERE published>=?1", params![now - secs], |r| r.get(0)).unwrap_or(0) };
+    Ok(Json(json!({ "items": items, "now": now, "last_hour": count(3600), "last_24h": count(86400), "last_collect": c.query_row("SELECT MAX(fetched) FROM wire", [], |r| r.get::<_, Option<i64>>(0)).ok().flatten() })))
+}
+
+/// Per outlet: how much it published, when it last did, and the health of its feed.
+async fn media(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = user_of(&app, &h)?;
+    let c = app.db.lock().unwrap();
+    let now = db::now();
+    let sources: Vec<Value> = c
+        .prepare(
+            "SELECT w.source, w.platform, SUM(w.published>=?1), COUNT(*), MAX(w.published), SUM(p.id IS NOT NULL)
+             FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.published>=?2 GROUP BY w.source, w.platform ORDER BY SUM(w.published>=?1) DESC, COUNT(*) DESC",
+        )
+        .and_then(|mut st| {
+            st.query_map(params![now - 86400, now - 7 * 86400], |r| {
+                Ok(json!({ "source": r.get::<_, String>(0)?, "platform": r.get::<_, String>(1)?, "n24": r.get::<_, i64>(2)?, "n7": r.get::<_, i64>(3)?, "last": r.get::<_, i64>(4)?, "kept7": r.get::<_, i64>(5)? }))
+            })
+            .map(|r| r.flatten().collect())
+        })
+        .unwrap_or_default();
+    let feeds: Vec<Value> = c
+        .prepare("SELECT label,platform,last_fetch,ok,items,kept,error FROM feed_status WHERE platform='rss' ORDER BY label")
+        .and_then(|mut st| {
+            st.query_map([], |r| Ok(json!({ "label": r.get::<_, String>(0)?, "last_fetch": r.get::<_, i64>(2)?, "ok": r.get::<_, i64>(3)? == 1, "items": r.get::<_, i64>(4)?, "kept": r.get::<_, i64>(5)?, "error": r.get::<_, Option<String>>(6)? })))
+                .map(|r| r.flatten().collect())
+        })
+        .unwrap_or_default();
+    Ok(Json(json!({ "sources": sources, "feeds": feeds, "now": now })))
+}
+
+#[derive(Deserialize)]
+struct RegionQ {
+    name: String,
+    days: Option<i64>,
+}
+
+/// Everything known about one region: what was published about it, by whom, when, and the narratives involved.
+async fn region_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<RegionQ>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let days = q.days.unwrap_or(7).clamp(1, 7);
+    let now = db::now();
+    let since = now - days * 86400;
+    let c = app.db.lock().unwrap();
+    let posts: Vec<Value> = c
+        .prepare(
+            "SELECT w.title,w.url,w.source,w.platform,w.published,p.id IS NOT NULL,p.narrative_id
+             FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.region=?1 AND w.published>=?2 ORDER BY w.published DESC LIMIT 200",
+        )
+        .and_then(|mut st| {
+            st.query_map(params![q.name, since], |r| {
+                Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
+                           "published": r.get::<_, i64>(4)?, "kept": r.get::<_, bool>(5)?, "narrative_id": r.get::<_, Option<i64>>(6)? }))
+            })
+            .map(|r| r.flatten().collect())
+        })
+        .unwrap_or_default();
+    let narratives: Vec<Value> = c
+        .prepare(
+            "SELECT n.id,n.label,n.status,COUNT(*) FROM posts p JOIN narratives n ON n.id=p.narrative_id
+             WHERE p.region=?1 AND p.published>=?2 GROUP BY n.id ORDER BY COUNT(*) DESC LIMIT 10",
+        )
+        .and_then(|mut st| {
+            st.query_map(params![q.name, since], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "label": r.get::<_, String>(1)?, "status": r.get::<_, Option<String>>(2)?, "n": r.get::<_, i64>(3)? })))
+                .map(|r| r.flatten().collect())
+        })
+        .unwrap_or_default();
+    let mut daily = vec![0i64; days as usize];
+    for p in &posts {
+        let b = ((now - p["published"].as_i64().unwrap_or(now)) / 86400).clamp(0, days - 1);
+        daily[(days - 1 - b) as usize] += 1;
+    }
+    Ok(Json(json!({ "region": q.name, "days": days, "posts": posts, "narratives": narratives, "daily": daily, "now": now })))
+}
+
+#[derive(Deserialize)]
+struct ItemQ {
+    url: String,
+}
+
+fn guess_lang(text: &str) -> &'static str {
+    let flat = crate::nlp::strip_accents(&text.to_lowercase());
+    let words: Vec<&str> = flat.split(|c: char| !c.is_alphabetic()).collect();
+    let count = |list: &[&str]| words.iter().filter(|w| list.contains(w)).count();
+    let fr = count(&["le", "la", "les", "des", "du", "de", "et", "est", "un", "une", "pour", "dans", "sur", "au", "aux", "que", "qui", "par", "avec", "en"]);
+    let en = count(&["the", "of", "and", "to", "in", "is", "for", "on", "that", "with", "at", "by", "as", "from", "are"]);
+    if fr == 0 && en == 0 {
+        "?"
+    } else if fr >= en {
+        "fr"
+    } else {
+        "en"
+    }
+}
+
+/// Atomic view of one publication: identity, exact times, content, why ARGUS kept it, where it sits in its
+/// narrative, who else published the same thing, and what its outlet usually does.
+async fn item_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<ItemQ>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let c = app.db.lock().unwrap();
+    let row = c
+        .query_row("SELECT title,url,source,platform,region,published,fetched,summary,tags FROM wire WHERE url=?1", params![q.url], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, String>(7)?, r.get::<_, String>(8)?))
+        })
+        .or_else(|_| {
+            c.query_row("SELECT title,url,source,platform,region,published,fetched,summary,'' FROM posts WHERE url=?1", params![q.url], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?, r.get::<_, String>(7)?, r.get::<_, String>(8)?))
+            })
+        })
+        .map_err(|_| err(StatusCode::NOT_FOUND, "publication introuvable"))?;
+    let (title, url, source, platform, region, published, fetched, summary, tags) = row;
+    let text = format!("{title} {summary}");
+    let domain = url.split("//").nth(1).unwrap_or(&url).split('/').next().unwrap_or("").to_string();
+    let post: Option<(i64, Option<i64>, Option<Vec<u8>>)> = c.query_row("SELECT id,narrative_id,emb FROM posts WHERE url=?1", params![url], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
+    // Which tracked keywords make this text relevant.
+    let terms: Vec<String> = c
+        .prepare("SELECT term FROM keywords WHERE active=1 ORDER BY term")
+        .and_then(|mut st| st.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
+    let matched: Vec<&String> = terms.iter().filter(|t| crate::nlp::relevant(&crate::nlp::rules(std::slice::from_ref(*t)), &title, &summary, true)).collect();
+    let region_why = crate::nlp::region_term(&text).map(|(k, r)| json!({ "term": k, "region": r }));
+    let my_emb = post.as_ref().and_then(|p| p.2.as_ref()).and_then(|b| crate::embed::from_blob(b));
+
+    // Narrative context.
+    let mut narrative = Value::Null;
+    if let Some((pid, Some(nid), _)) = &post {
+        if let Ok((label, status, note, by)) = c.query_row("SELECT label,status,note,qualified_by FROM narratives WHERE id=?1", params![nid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?))) {
+            let centre = c.query_row("SELECT emb FROM narratives WHERE id=?1", params![nid], |r| r.get::<_, Option<Vec<u8>>>(0)).ok().flatten().and_then(|b| crate::embed::from_blob(&b));
+            let mates: Vec<(i64, String, String, String, i64, Option<Vec<f32>>)> = c
+                .prepare("SELECT id,title,url,source,published,emb FROM posts WHERE narrative_id=?1 ORDER BY published")
+                .and_then(|mut st| st.query_map(params![nid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get::<_, Option<Vec<u8>>>(5)?.and_then(|b| crate::embed::from_blob(&b))))).map(|r| r.flatten().collect()))
+                .unwrap_or_default();
+            let rank = mates.iter().position(|m| m.0 == *pid).map(|i| i + 1).unwrap_or(0);
+            let sources: std::collections::HashSet<&str> = mates.iter().map(|m| m.3.as_str()).collect();
+            let sim_centre = my_emb.as_ref().zip(centre.as_ref()).map(|(a, b)| (crate::embed::cos(a, b) * 100.0).round() as i64);
+            let first = mates.first().map(|m| json!({ "source": m.3, "published": m.4, "title": m.1 }));
+            let others: Vec<Value> = mates
+                .iter()
+                .filter(|m| m.0 != *pid)
+                .map(|m| json!({ "title": m.1, "url": m.2, "source": m.3, "published": m.4, "sim": my_emb.as_ref().zip(m.5.as_ref()).map(|(a, b)| (crate::embed::cos(a, b) * 100.0).round() as i64) }))
+                .take(12)
+                .collect();
+            narrative = json!({ "id": nid, "label": label, "status": status, "note": note, "qualified_by": by, "rank": rank, "total": mates.len(), "sources": sources.len(), "sim_centre": sim_centre, "first": first, "others": others });
+        }
+    }
+
+    // Near-identical titles published elsewhere (token cosine), the signature of a story being relayed.
+    let mine = crate::nlp::vector(&title, "", &Default::default());
+    let mut twins: Vec<(f32, Value)> = c
+        .prepare("SELECT title,url,source,published FROM wire WHERE published>=?1 AND url<>?2 ORDER BY published DESC LIMIT 4000")
+        .and_then(|mut st| st.query_map(params![published - 7 * 86400, url], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))).map(|r| r.flatten().collect::<Vec<_>>()))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(t, u, so, pb)| {
+            let sim = crate::nlp::cosine(&mine, &crate::nlp::vector(&t, "", &Default::default()));
+            (sim >= 0.6).then(|| (sim, json!({ "title": t, "url": u, "source": so, "published": pb, "sim": (sim * 100.0).round() as i64 })))
+        })
+        .collect();
+    twins.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let twins: Vec<Value> = twins.into_iter().take(8).map(|x| x.1).collect();
+
+    // The outlet: volume, last activity, neighbours in time.
+    let now = db::now();
+    let (n24, n7, last): (i64, i64, Option<i64>) = c
+        .query_row("SELECT COALESCE(SUM(published>=?2),0),COUNT(*),MAX(published) FROM wire WHERE source=?1 AND published>=?3", params![source, now - 86400, now - 7 * 86400], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap_or((0, 0, None));
+    let kept7: i64 = c.query_row("SELECT COUNT(*) FROM wire w JOIN posts p ON p.url=w.url WHERE w.source=?1 AND w.published>=?2", params![source, now - 7 * 86400], |r| r.get(0)).unwrap_or(0);
+    let near = |sql: &str| -> Value { c.query_row(sql, params![source, published], |r| Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "published": r.get::<_, i64>(2)? }))).unwrap_or(Value::Null) };
+    let prev = near("SELECT title,url,published FROM wire WHERE source=?1 AND published<?2 ORDER BY published DESC LIMIT 1");
+    let next = near("SELECT title,url,published FROM wire WHERE source=?1 AND published>?2 ORDER BY published ASC LIMIT 1");
+    let feed: Option<(i64, i64, Option<String>)> = c.query_row("SELECT last_fetch,ok,error FROM feed_status WHERE label=?1", params![source], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
+
+    let words = text.split_whitespace().count();
+    Ok(Json(json!({
+        "title": title, "url": url, "domain": domain, "via_google_news": domain == "news.google.com",
+        "source": source, "platform": platform, "tags": tags.split(", ").filter(|t| !t.is_empty()).collect::<Vec<_>>(),
+        "published": published, "fetched": fetched, "delay_s": fetched - published, "age_s": now - published,
+        "summary": summary, "chars": summary.chars().count(), "words": words, "title_words": title.split_whitespace().count(), "lang": guess_lang(&text),
+        "kept": post.is_some(), "post_id": post.as_ref().map(|p| p.0), "has_embedding": my_emb.is_some(),
+        "matched_keywords": matched, "tracked_keywords": terms.len(),
+        "region": region, "region_why": region_why,
+        "narrative": narrative, "twins": twins,
+        "outlet": { "n24": n24, "n7": n7, "kept7": kept7, "last": last, "prev": prev, "next": next, "feed_ok": feed.as_ref().map(|f| f.1 == 1), "feed_last": feed.as_ref().map(|f| f.0), "feed_error": feed.and_then(|f| f.2) },
+        "now": now,
+    })))
+}
+
 async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
     let _ = user_of(&app, &h)?;
     let c = app.db.lock().unwrap();
@@ -834,6 +1061,10 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/sources/:id", delete(del_source))
         .route("/api/audit", get(audit_log))
         .route("/api/timeline", get(timeline))
+        .route("/api/feed", get(feed))
+        .route("/api/item", get(item_detail))
+        .route("/api/media", get(media))
+        .route("/api/region", get(region_detail))
         .route("/api/post/:id/detach", post(detach_post))
         .route("/api/refutations", get(list_refutations).post(add_refutation))
         .route("/api/refutations/:id", delete(del_refutation))
