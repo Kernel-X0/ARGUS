@@ -37,7 +37,7 @@
       <button data-v="audit" data-role="admin"><span data-i="n_audit">Journal</span></button>
     </nav>
     <div class="bar-right"><input id="quick" class="quick" placeholder="Rechercher…  ( / )" aria-label="Recherche rapide"><span class="pill" id="refreshed"></span><span class="clock" id="clock"></span><span class="who"><b id="whoname"></b><small id="whorole"></small></span>
-      <button id="lang" class="chipbtn">EN</button><button id="logout" class="chipbtn" data-i="out">Sortir</button></div>
+      <button id="hud" class="chipbtn" title="Palette de l'interface : cyan ou matrix">CYAN</button><button id="lang" class="chipbtn">EN</button><button id="logout" class="chipbtn" data-i="out">Sortir</button></div>
   </header>
 
   <section id="v-dash" class="view dash">
@@ -64,9 +64,20 @@
       <div id="maptip" class="maptip"></div>
       <svg id="map" role="img" aria-label="Carte du Cameroun et des pays voisins"></svg>
       <div class="layers" id="layers" role="group" aria-label="Couches de la carte">
-        <button data-l="nb" class="on" data-i="l_nb">Pays voisins</button><button data-l="city" class="on" data-i="l_city">Villes</button><button data-l="grat" class="on" data-i="l_grid">Grille</button><button data-l="sweep" class="on" data-i="l_sweep">Balayage</button></div>
+        <button data-l="nb" class="on" data-i="l_nb">Pays voisins</button><button data-l="city" class="on" data-i="l_city">Villes</button><button data-l="grat" class="on" data-i="l_grid">Grille</button><button data-l="sweep" class="on" data-i="l_sweep">Balayage</button><button data-l="light" class="off" data-i="l_light">Fond clair</button></div>
       <div class="unloc" id="unloc"></div>
       <div class="scale"><span data-i="few">peu</span><i></i><span data-i="many">beaucoup</span></div>
+      <div class="tm sb-panel" id="tm">
+        <div class="tmh"><span class="sb-title" data-i="tm_t">Machine à remonter le temps</span><span id="tmmode" class="tmmode live">EN DIRECT</span></div>
+        <div class="tmc">
+          <button id="tmplay" class="tmb" aria-label="Lecture">▶</button>
+          <input id="tmslider" type="range" min="0" max="167" value="167" step="1" aria-label="Position dans les 7 derniers jours">
+          <span id="tmtime" class="tmtime"></span>
+          <select id="tmspeed" aria-label="Vitesse"><option value="6">×6</option><option value="24" selected>×24</option><option value="72">×72</option></select>
+          <button id="tmlive" class="mini" data-i="tm_live">En direct</button>
+        </div>
+        <div class="tmn" id="tmnote"></div>
+      </div>
       <div class="dock sb-panel"><div class="figures" id="kpis"></div></div>
     </div>
 
@@ -127,6 +138,7 @@
         <input id="ra" placeholder="adresse ou +237…" required>
         <select id="rl"><option value="moyen">dès risque moyen</option><option value="élevé" selected>dès risque élevé</option><option value="propagation">propagation rapide seulement</option></select>
         <button class="btn" data-i="add">AJOUTER</button></form>
+      <div class="note" id="ahelp"></div>
       <div class="note" data-i="anote">Une alerte part quand un récit non encore qualifié franchit le seuil du destinataire, puis seulement s'il s'aggrave ou après 12 h de silence. Message sans donnée personnelle : titre et compteurs.</div>
       <div id="alog"></div></div>
   </section>

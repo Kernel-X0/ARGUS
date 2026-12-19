@@ -28,9 +28,9 @@ const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_
 const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS").replace(/\bqr\b/g, "QR"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
-Object.assign(I18N.fr, { unloc: "publications sans lieu identifié", live: "En direct", l_nb: "Pays voisins", l_city: "Villes", l_grid: "Grille", l_sweep: "Balayage", noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
+Object.assign(I18N.fr, { tm_t: "Machine à remonter le temps", tm_live: "En direct", tm_live_l: "EN DIRECT", tm_replay: "REJEU", tm_note: "Reconstitué à partir des dates de publication (fenêtre glissante de {w} h). Les récits sont ceux d’aujourd’hui.", tm_loading: "Chargement de l’historique…", tm_sliding: "glissantes", tm_new: "Nouvelles", tm_lasth: "dans l’heure", tm_sub: "Rejeu : l’état de la carte à l’heure indiquée. Revenez à « En direct » pour les données actuelles.", tm_empty: "Aucune publication à cette heure.", alertw: "Alerte", lvl: "niv.", l_light: "Fond clair", searching: "Recherche en cours…", resw: "résultats", seenar: "voir le récit", nohint: "La recherche ignore les accents et la casse ; tous les mots saisis doivent apparaître dans le titre ou le résumé.", on_: "actif", off_: "non configuré", smtp_help: "Pour envoyer des e-mails, définissez SMTP_HOST et SMTP_FROM (et SMTP_USER, SMTP_PASSWORD, SMTP_PORT si besoin) dans l’environnement du serveur, puis redémarrez.", sms_help: "Pour les SMS, définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_FROM, ou SMS_WEBHOOK_URL.", conn_help: "Les clés se définissent dans l’environnement du serveur : YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Sans clé, seules la presse et les flux RSS sont collectés.", norecip: "Aucun destinataire : ajoutez une adresse ci-dessous.", nosrc: "Aucun flux supplémentaire.", noref: "Aucun démenti enregistré. Créez-en un avec le formulaire : il sera proposé automatiquement sur les récits proches.", unloc: "publications sans lieu identifié", live: "En direct", l_nb: "Pays voisins", l_city: "Villes", l_grid: "Grille", l_sweep: "Balayage", noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
   h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "en propagation", h_high: "à risque élevé", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs période précédente" });
-Object.assign(I18N.en, { unloc: "posts with no place identified", live: "Live", l_nb: "Neighbours", l_city: "Cities", l_grid: "Grid", l_sweep: "Sweep", noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
+Object.assign(I18N.en, { tm_t: "Time machine", tm_live: "Live", tm_live_l: "LIVE", tm_replay: "REPLAY", tm_note: "Rebuilt from publication dates ({w} h sliding window). Narratives are today’s grouping.", tm_loading: "Loading history…", tm_sliding: "sliding", tm_new: "New", tm_lasth: "in the hour", tm_sub: "Replay: the map as it stood at the time shown. Go back to “Live” for current data.", tm_empty: "No posts at this hour.", alertw: "Alert", lvl: "lvl", l_light: "Light map", searching: "Searching…", resw: "results", seenar: "view narrative", nohint: "Search ignores accents and case; every word typed must appear in the title or summary.", on_: "active", off_: "not configured", smtp_help: "To send e-mails, set SMTP_HOST and SMTP_FROM (plus SMTP_USER, SMTP_PASSWORD, SMTP_PORT if needed) in the server environment, then restart.", sms_help: "For SMS, set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM, or SMS_WEBHOOK_URL.", conn_help: "Keys go in the server environment: YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Without keys only press and RSS feeds are collected.", norecip: "No recipient: add an address below.", nosrc: "No extra feed.", noref: "No refutation yet. Create one with the form: it will be suggested on similar narratives.", unloc: "posts with no place identified", live: "Live", l_nb: "Neighbours", l_city: "Cities", l_grid: "Grid", l_sweep: "Sweep", noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
   h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "spreading", h_high: "high risk", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous period" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
@@ -70,7 +70,7 @@ function showApp() {
   $$("[data-role]").forEach(b => b.classList.toggle("hidden", !b.dataset.role.split(",").includes(me.role)));
   $$(".admin-only").forEach(b => b.classList.toggle("hidden", me.role !== "admin"));
   $$(".analyst-only").forEach(b => b.classList.toggle("hidden", me.role === "lecteur"));
-  go("dash"); clearInterval(timer); timer = setInterval(() => { if (!$("#v-dash").classList.contains("hidden")) loadDash(true); }, 60000);
+  go("dash"); clearInterval(timer); timer = setInterval(() => { if (!$("#v-dash").classList.contains("hidden") && TM.live) loadDash(true); }, 60000);
 }
 function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
@@ -123,8 +123,9 @@ function drawMap(list, hot) {
     const n = m[name] || 0, [dx, dy] = NUDGE[name] || [0, 0], x = r.c[0] + dx, y = r.c[1] + dy;
     return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 31}">${n}</text>` : ""}`;
   }).join("");
-  const sweep = `<defs><linearGradient id="swg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#45d8ff" stop-opacity="0"/><stop offset="1" stop-color="#45d8ff" stop-opacity=".16"/></linearGradient></defs><g class="sweep"><animateTransform attributeName="transform" type="rotate" from="0 330 480" to="360 330 480" dur="9s" repeatCount="indefinite"/><path d="M330 480L330 -300A780 780 0 0 1 700 -208Z" fill="url(#swg)"/><path d="M330 480L330 -300" stroke="#45d8ff" stroke-opacity=".5" stroke-width="2"/></g>`;
-  $("#map").innerHTML = g + land + sweep + labels + cities;
+  const sweep = `<defs><linearGradient id="swg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc)" stop-opacity="0"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity=".16"/></linearGradient></defs><g class="sweep"><animateTransform attributeName="transform" type="rotate" from="0 330 480" to="360 330 480" dur="9s" repeatCount="indefinite"/><path d="M330 480L330 -300A780 780 0 0 1 700 -208Z" fill="url(#swg)"/><path d="M330 480L330 -300" style="stroke:var(--acc)" stroke-opacity=".5" stroke-width="2"/></g>`;
+  if (!$("#mb")) { $("#map").innerHTML = `<g id="mb"></g>` + sweep; setTimeout(() => $("#map").classList.add("still"), 1600); }
+  $("#mb").innerHTML = g + land + labels + cities;
   const rank = [...list].sort((a, b) => b.n - a.n).slice(0, 5), top = rank[0] ? rank[0].n : 1;
   $("#regrank").innerHTML = rank.length ? rank.map(r => `<div class="rk"><span>${esc(r.region)}</span><i><b style="width:${Math.max(4, r.n / top * 100)}%"></b></i><em>${r.n}</em></div>`).join("") : "";
   const tip = $("#maptip"), wrap = $(".mapwrap");
@@ -147,7 +148,7 @@ function activity(d) {
   const bars = a.map((v, i) => { const x = L + i * bw + bw * .18, w = bw * .64, yy = y(v), last = i === n - 1;
     return `<rect x="${x}" y="${yy}" width="${w}" height="${Math.max(v ? 2 : 0, H - B - yy)}" rx="2" fill="url(#${v && v === top ? "bg2" : "bg1"})" opacity="${v ? 1 : 0}"><title>${v}</title></rect>
       <text class="axis" x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${lab(i)}</text>`; }).join("");
-  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a8cf0"/><stop offset="1" stop-color="#0d3f7c"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9aeaff"/><stop offset="1" stop-color="#1e9bff"/></linearGradient></defs>${grid}${bars}</svg>`;
+  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--acc2)"/><stop offset="1" style="stop-color:var(--cyan-900)"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--acc-soft)"/><stop offset="1" style="stop-color:var(--acc2)"/></linearGradient></defs>${grid}${bars}</svg>`;
 }
 function headline(d) {
   const t = T(), k = d.kpi, plural = (n, one, many) => n > 1 ? many : one;
@@ -161,6 +162,18 @@ function headline(d) {
   $("#dateline").textContent = new Date().toLocaleDateString(lang, { day: "2-digit", month: "short", year: "numeric" });
   $("#headline").textContent = h;
   $("#subline").textContent = k.posts24 ? `${k.posts24} ${t.postsw} ${t.from} ${k.sources} ${t.srcs} ${span}.${top ? ` ${t.topreg} : ${top.region}.` : ""}` : t.nodata2;
+}
+function renderFeed(list) {
+  const t = T(), L = $("#list"), one = w => w.replace(/s$/, "");
+  L.innerHTML = list.map(n => {
+    const mx = Math.max(1, ...(n.daily || [0]));
+    return `<div class="row-story r-${esc(n.risk)} ${n.propagating ? "crit" : ""}" data-id="${n.id}" tabindex="0">
+      <div class="hd"><span class="reg">${esc(n.region || t.noreg)}</span>${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}</div>
+      <div class="t">${esc(n.label)}</div>
+      <div class="chips"><span class="c n">${n.volume} ${n.volume > 1 ? t.postsw : one(t.postsw)}</span>${n.sources != null && n.sources !== "" ? `<span class="c n">${n.sources} ${n.sources > 1 ? t.srcs : one(t.srcs)}</span>` : ""}${n.last_hour ? `<span class="c">▲ ${n.last_hour} / h</span>` : ""}${n.status ? `<span class="st st-${esc(n.status)} badge">${t.status[n.status] || ""}</span>` : ""}
+        <span class="mini-bars">${(n.daily || []).map(v => `<i style="height:${v ? Math.max(3, v / mx * 20) : 1}px;opacity:${v ? 1 : .25}"></i>`).join("")}</span></div></div>`;
+  }).join("");
+  $$(".row-story", L).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
 }
 async function loadDash(quiet) {
   if (!quiet && !$("#list").children.length) $("#list").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
@@ -189,19 +202,99 @@ async function loadDash(quiet) {
   $("#refreshed").textContent = k.last_collect ? `${t.last} ${ago(k.last_collect)}` : "";
   const L = $("#list");
   if (!d.narratives.length) { L.innerHTML = `<div class="empty">${t.nonew}</div>`; return; }
-  L.innerHTML = d.narratives.map(n => {
-    const mx = Math.max(1, ...n.daily), one = w => w.replace(/s$/, "");
-    return `<div class="row-story r-${esc(n.risk)}" data-id="${n.id}" tabindex="0">
-      <div class="hd"><span class="reg">${esc(n.region || t.noreg)}</span>${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}</div>
-      <div class="t">${esc(n.label)}</div>
-      <div class="chips"><span class="c n">${n.volume} ${n.volume > 1 ? t.postsw : one(t.postsw)}</span><span class="c n">${n.sources} ${n.sources > 1 ? t.srcs : one(t.srcs)}</span>${n.last_hour ? `<span class="c">▲ ${n.last_hour} / h</span>` : ""}${n.status ? `<span class="st st-${esc(n.status)} badge">${t.status[n.status] || ""}</span>` : ""}
-        <span class="mini-bars">${n.daily.map(v => `<i style="height:${v ? Math.max(3, v / mx * 20) : 1}px;opacity:${v ? 1 : .25}"></i>`).join("")}</span></div></div>`;
-  }).join("");
-  $$(".row-story", L).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
+  renderFeed(d.narratives);
+  if (TM.live) { placeCallouts(d.narratives); tmLoad(); }
 }
+
+/* ---------- time machine: replay of the last 7 days, hour by hour */
+const TM = { live: true, d: null, i: 167, playing: false, acc: 0, timer: null, loading: null };
+async function tmLoad() {
+  if (TM.d || TM.loading) return TM.loading;
+  TM.loading = api("/api/timeline?window=24").then(d => { TM.d = d; $("#tmslider").max = d.frames.length - 1; $("#tmslider").value = d.frames.length - 1; TM.i = d.frames.length - 1; tmUi(); }).catch(() => { TM.loading = null; });
+  return TM.loading;
+}
+function tmUi() {
+  const t = T(), live = TM.live;
+  $("#tmmode").textContent = live ? t.tm_live_l : t.tm_replay; $("#tmmode").className = "tmmode " + (live ? "live" : "replay");
+  $("#tmplay").textContent = TM.playing ? "❚❚" : "▶";
+  $("#tmnote").textContent = TM.d ? t.tm_note.replace("{w}", TM.d.window) : t.tm_loading;
+  $("#tm").classList.toggle("on", !live);
+  if (live) $("#tmtime").textContent = TM.d ? new Date().toLocaleString(lang, { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+}
+function tmFrame(i) {
+  if (!TM.d) return;
+  const f = TM.d.frames[Math.max(0, Math.min(TM.d.frames.length - 1, i))], t = T();
+  TM.i = Math.max(0, Math.min(TM.d.frames.length - 1, i)); $("#tmslider").value = TM.i;
+  $("#tmtime").textContent = new Date(f.t * 1000).toLocaleString(lang, { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  const rows = f.top.map(([id, c]) => { const L = LAST[id] || {}; return { id, label: TM.d.labels[id] || "#" + id, risk: L.risk || "faible", propagating: !!L.propagating, volume: c, sources: null, last_hour: 0, daily: [], region: L.region, status: L.status }; });
+  const hot = new Set(rows.filter(n => n.region && (n.propagating || n.risk === "élevé")).map(n => n.region));
+  drawMap(Object.entries(f.regions).map(([region, n]) => ({ region, n })), hot);
+  const fig = (v, label, hint, cls = "") => `<div class="fig ${cls}"><div class="v">${v}</div><div class="k">${label}</div><div class="d">${hint}</div></div>`;
+  $("#kpis").innerHTML = fig(f.n, t.fig_posts, `${TM.d.window} h ${t.tm_sliding}`) + fig(rows.length, t.fig_nar, "") + fig(f.src, t.fig_src, "") + fig(f.new, t.tm_new, t.tm_lasth);
+  const alerts = rows.filter(n => n.propagating).length, high = rows.filter(n => n.risk === "élevé").length, tension = Math.min(100, alerts * 30 + high * 12 + rows.filter(n => !n.status).length * 2);
+  $("#tension").textContent = tension + " / 100"; $("#tbar").style.width = tension + "%";
+  $("#headline").textContent = `${f.n} ${f.n > 1 ? t.postsw : t.postsw.replace(/s$/, "")} · ${TM.d.window} h`;
+  $("#subline").textContent = t.tm_sub;
+  $("#dateline").textContent = new Date(f.t * 1000).toLocaleDateString(lang, { day: "2-digit", month: "short" });
+  $("#unloc").innerHTML = "";
+  $$(".callout,.cline").forEach(c => c.remove());
+  renderFeed(rows);
+  if (!rows.length) $("#list").innerHTML = `<div class="empty">${t.tm_empty}</div>`;
+}
+async function tmEnter() { await tmLoad(); if (!TM.d) return; TM.live = false; tmUi(); }
+function tmStop() { clearInterval(TM.timer); TM.timer = null; TM.playing = false; tmUi(); }
+function tmPlay() {
+  if (TM.playing) return tmStop();
+  tmEnter().then(() => {
+    if (!TM.d) return;
+    if (TM.i >= TM.d.frames.length - 1) TM.i = 0;
+    TM.playing = true; TM.acc = 0; tmUi(); tmFrame(TM.i);
+    TM.timer = setInterval(() => {
+      TM.acc += (+$("#tmspeed").value) * 0.1; const step = Math.floor(TM.acc); if (!step) return; TM.acc -= step;
+      if (TM.i + step >= TM.d.frames.length - 1) { tmFrame(TM.d.frames.length - 1); tmStop(); return; }
+      tmFrame(TM.i + step);
+    }, 100);
+  });
+}
+function tmLive() { tmStop(); TM.live = true; tmUi(); loadDash(true); }
+$("#tmplay").onclick = tmPlay;
+$("#tmlive").onclick = tmLive;
+$("#tmslider").oninput = async e => { tmStop(); await tmEnter(); tmFrame(+e.target.value); };
+$("#tmslider").onpointerdown = () => tmLoad();
+
+/* ---------- map callouts (alert cards pinned on the map) */
+function placeCallouts(list) {
+  $$(".callout,.cline").forEach(c => c.remove());
+  const svg = $("#map"), stage = $(".stage"), ctm = svg.getScreenCTM(), t = T();
+  if (!ctm || !TM.live) return;
+  const pick = list.filter(n => n.region && CMR.regions[n.region] && !n.status && (n.propagating || n.risk === "élevé")).slice(0, 3);
+  const sb = stage.getBoundingClientRect();
+  const lines = document.createElementNS("http://www.w3.org/2000/svg", "svg"); lines.setAttribute("class", "cline"); stage.appendChild(lines);
+  let y = 64;
+  pick.forEach(n => {
+    const [cx, cy] = CMR.regions[n.region].c, pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy; const p = pt.matrixTransform(ctm);
+    const lvl = n.propagating ? 5 : 4, el = document.createElement("div");
+    el.className = "callout lvl" + lvl; el.dataset.id = n.id;
+    el.innerHTML = `<div class="ch"><i></i>${t.alertw} · ${t.lvl} ${lvl}</div><div class="ct">${esc(n.label)}</div>`;
+    stage.appendChild(el);
+    const h = el.offsetHeight; el.style.left = "14px"; el.style.top = y + "px";
+    const col = lvl === 5 ? "var(--red)" : "var(--amber)";
+    lines.insertAdjacentHTML("beforeend", `<path d="M${14 + el.offsetWidth} ${y + h / 2}L${p.x - sb.left} ${p.y - sb.top}" style="stroke:${col}"/><circle cx="${p.x - sb.left}" cy="${p.y - sb.top}" r="4" style="fill:${col}"/>`);
+    y += h + 12;
+    el.onclick = () => { selected = n.id; loadDetail(n.id); };
+  });
+}
+window.addEventListener("resize", () => { if (TM.live && LAST) placeCallouts(Object.values(LAST)); });
+
+/* ---------- palette: cyan (default) or matrix green; light map background */
+const HUDS = ["cyan", "matrix"];
+function applyHud() { const m = localStorage.getItem("argus_hud") || "cyan"; document.documentElement.dataset.hud = m; $("#hud").textContent = m.toUpperCase(); }
+$("#hud").onclick = () => { const m = localStorage.getItem("argus_hud") || "cyan"; localStorage.setItem("argus_hud", HUDS[(HUDS.indexOf(m) + 1) % HUDS.length]); applyHud(); };
+applyHud();
 const LAYERS = JSON.parse(localStorage.getItem("argus_layers") || "{}");
-function applyLayers() { $$("#layers button").forEach(b => { const on = LAYERS[b.dataset.l] !== false; b.classList.toggle("on", on); $("#map").classList.toggle("no-" + b.dataset.l, !on); }); }
-$$("#layers button").forEach(b => b.onclick = () => { LAYERS[b.dataset.l] = LAYERS[b.dataset.l] === false; localStorage.setItem("argus_layers", JSON.stringify(LAYERS)); applyLayers(); });
+function layerOn(l) { return l === "light" ? LAYERS.light === true : LAYERS[l] !== false; }
+function applyLayers() { $$("#layers button").forEach(b => { const on = layerOn(b.dataset.l); b.classList.toggle("on", on); if (b.dataset.l !== "light") $("#map").classList.toggle("no-" + b.dataset.l, !on); }); document.documentElement.dataset.map = layerOn("light") ? "light" : "dark"; }
+$$("#layers button").forEach(b => b.onclick = () => { LAYERS[b.dataset.l] = !layerOn(b.dataset.l); localStorage.setItem("argus_layers", JSON.stringify(LAYERS)); applyLayers(); });
 function closeDetail() { $("#detail").classList.remove("open"); $("#scrim").classList.remove("on"); selected = null; }
 $("#scrim").onclick = closeDetail;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
@@ -253,16 +346,21 @@ async function loadDetail(id) {
 }
 async function runSearch(e) {
   e && e.preventDefault();
+  const t = T(), box = $("#sres");
+  box.innerHTML = `<div class="note">${t.searching}</div>`;
   const p = new URLSearchParams({ q: $("#sq").value, from: $("#sfrom").value, to: $("#sto").value, platform: $("#splat").value, region: $("#sreg").value });
-  const d = await api("/api/search?" + p), t = T();
-  $("#sres").innerHTML = d.results.length ? d.results.map(r => `<div class="post"><a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>
-    <small>${esc(r.source)} · ${esc(r.platform)}${r.region ? " · " + esc(r.region) : ""} · ${new Date(r.published * 1000).toLocaleString(lang)}</small></div>`).join("") : `<div class="empty">${t.noresults}</div>`;
+  try {
+    const d = await api("/api/search?" + p);
+    box.innerHTML = d.results.length ? `<div class="note">${d.results.length}${d.results.length >= 200 ? "+" : ""} ${t.resw}</div>` + d.results.map(r => `<div class="post"><a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.title)}</a>
+      <small>${esc(r.source)} · ${esc(r.platform)}${r.region ? " · " + esc(r.region) : ""} · ${new Date(r.published * 1000).toLocaleString(lang)}${r.narrative_id ? ` · <a href="#" class="tonar" data-n="${r.narrative_id}">${t.seenar}</a>` : ""}</small></div>`).join("") : `<div class="empty">${t.noresults}<br><small>${t.nohint}</small></div>`;
+    $$("#sres .tonar").forEach(a => a.onclick = ev => { ev.preventDefault(); selected = +a.dataset.n; loadDetail(selected); });
+  } catch (err) { if (err.message !== "auth") box.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
 }
 async function loadConfig() {
   const d = await api("/api/config"), adm = me.role === "admin";
   $("#kws").innerHTML = d.keywords.map(k => `<div class="item"><span>${esc(k.term)}</span>${adm ? `<button data-k="${k.id}">✕</button>` : ""}</div>`).join("");
   $("#srcs").innerHTML = d.sources.length ? d.sources.map(s => `<div class="item"><span>${esc(s.name)}<br><small class="note">${esc(s.url)}</small></span>${adm ? `<button data-s="${s.id}">✕</button>` : ""}</div>`).join("") : `<div class="note">—</div>`;
-  $("#conn").textContent = `YouTube : ${d.connectors.youtube ? "●" : "○ " + T().nokey} · Telegram : ${d.connectors.telegram ? "●" : "○ " + T().nokey}`;
+  $("#conn").innerHTML = `<span class="tech ${d.connectors.youtube ? "on" : ""}">YouTube : ${d.connectors.youtube ? T().on_ : T().off_}</span> <span class="tech ${d.connectors.telegram ? "on" : ""}">Telegram : ${d.connectors.telegram ? T().on_ : T().off_}</span>` + (d.connectors.youtube && d.connectors.telegram ? "" : `<br>${T().conn_help}`);
   $$("#kws button").forEach(b => b.onclick = async () => { await api("/api/keywords/" + b.dataset.k, { method: "DELETE" }); loadConfig(); });
   $$("#srcs button").forEach(b => b.onclick = async () => { await api("/api/sources/" + b.dataset.s, { method: "DELETE" }); loadConfig(); });
 }
@@ -282,9 +380,10 @@ async function loadUsers() {
 $("#uform").onsubmit = async e => { e.preventDefault(); try { showEnrol(await api("/api/users", { method: "POST", body: JSON.stringify({ name: $("#un").value, role: $("#ur").value }) })); $("#un").value = ""; loadUsers(); } catch (er) { toast(er.message, "err"); } };
 async function loadAlerts() {
   const d = await api("/api/alerts"), t = T();
-  $("#achan").textContent = `SMTP ${d.smtp ? "●" : "○"} · SMS ${d.sms ? "●" : "○"}`;
+  $("#achan").innerHTML = `<span class="tech ${d.smtp ? "on" : ""}">E-mail : ${d.smtp ? t.on_ : t.off_}</span> <span class="tech ${d.sms ? "on" : ""}">SMS : ${d.sms ? t.on_ : t.off_}</span>`;
+  $("#ahelp").innerHTML = [d.smtp ? "" : t.smtp_help, d.sms ? "" : t.sms_help].filter(Boolean).join("<br>");
   $("#rlist").innerHTML = d.recipients.length ? d.recipients.map(r => `<div class="item"><span>${esc(r.kind.toUpperCase())} · ${esc(r.address)} <small class="note">${esc(r.min_level)}</small></span>
-    <span><button class="mini" data-t="${r.id}">${t.test}</button> <button data-d="${r.id}">✕</button></span></div>`).join("") : `<div class="note">—</div>`;
+    <span><button class="mini" data-t="${r.id}">${t.test}</button> <button data-d="${r.id}">✕</button></span></div>`).join("") : `<div class="empty">${t.norecip}</div>`;
   $("#alog").innerHTML = d.recent.length ? `<div class="ptitle"><span>${t.sent}</span></div>` + d.recent.map(a => `<div class="item"><span>${esc(a.label)}</span><span class="note">${new Date(a.ts * 1000).toLocaleString(lang)}</span></div>`).join("") : "";
   $$("#rlist [data-d]").forEach(b => b.onclick = async () => { await api("/api/recipients/" + b.dataset.d, { method: "DELETE" }); loadAlerts(); });
   $$("#rlist [data-t]").forEach(b => b.onclick = async () => { try { await api(`/api/recipients/${b.dataset.t}/test`, { method: "POST" }); b.textContent = "✓"; } catch (e) { toast(e.message, "err"); } });
@@ -295,11 +394,11 @@ async function loadRefs(e) {
   const d = await api("/api/refutations?q=" + encodeURIComponent($("#rsq").value)), t = T();
   $("#rflist").innerHTML = d.refutations.length ? d.refutations.map(r => `<div class="post"><b>${esc(r.title)}</b>
     ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">↗</a>` : ""}${me.role === "admin" ? ` <button data-x="${r.id}">✕</button>` : ""}
-    ${r.body ? `<small>${esc(r.body)}</small>` : ""}<small>${t.by} ${esc(r.by)} · ${new Date(r.created * 1000).toLocaleDateString(lang)}</small></div>`).join("") : `<div class="empty">${t.noresults}</div>`;
+    ${r.body ? `<small>${esc(r.body)}</small>` : ""}<small>${t.by} ${esc(r.by)} · ${new Date(r.created * 1000).toLocaleDateString(lang)}</small></div>`).join("") : `<div class="empty">${$("#rsq").value ? t.noresults : t.noref}</div>`;
   $$("#rflist [data-x]").forEach(b => b.onclick = async () => { await api("/api/refutations/" + b.dataset.x, { method: "DELETE" }); loadRefs(); });
 }
 $("#rsform").onsubmit = loadRefs;
-$("#rfform").onsubmit = async e => { e.preventDefault(); try { await api("/api/refutations", { method: "POST", body: JSON.stringify({ title: $("#rft").value, body: $("#rfb").value, url: $("#rfu").value }) }); $("#rfform").reset(); loadRefs(); } catch (er) { toast(er.message, "err"); } };
+$("#rfform").onsubmit = async e => { e.preventDefault(); try { await api("/api/refutations", { method: "POST", body: JSON.stringify({ title: $("#rft").value, body: $("#rfb").value, url: $("#rfu").value }) }); $("#rfform").reset(); $("#rsq").value = ""; loadRefs(); } catch (er) { toast(er.message, "err"); } };
 async function loadReports() {
   const d = await api("/api/reports"), t = T();
   $("#replist").innerHTML = d.reports.length ? d.reports.map(n => `<div class="item"><a href="/api/reports/${encodeURIComponent(n)}">${esc(n)}</a></div>`).join("") : `<div class="note">${t.norep}</div>`;

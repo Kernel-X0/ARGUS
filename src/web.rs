@@ -195,6 +195,62 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
     })))
 }
 
+/// Time machine: the state of the map hour by hour over the last 7 days, rebuilt from publication
+/// dates (sliding window of `window` hours). Narratives are the current grouping, not the one
+/// that existed at the time.
+#[derive(Deserialize)]
+struct TlQuery {
+    window: Option<i64>,
+}
+
+async fn timeline(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<TlQuery>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let window = q.window.unwrap_or(24).clamp(1, 72) * 3600;
+    let now = db::now();
+    let end = now - now % 3600 + 3600;
+    let steps = 168i64;
+    let start = end - steps * 3600;
+    let c = app.db.lock().unwrap();
+    let posts: Vec<(i64, Option<i64>, Option<String>, String)> = c
+        .prepare("SELECT published, narrative_id, region, source FROM posts WHERE published>=?1 AND published<?2 ORDER BY published")
+        .and_then(|mut st| st.query_map(params![start - window, end], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
+    let mut frames = Vec::with_capacity(steps as usize);
+    let mut used = std::collections::HashSet::new();
+    for i in 1..=steps {
+        let t = start + i * 3600;
+        let mut regions: std::collections::BTreeMap<&str, i64> = Default::default();
+        let mut nar: std::collections::HashMap<i64, i64> = Default::default();
+        let mut src: std::collections::HashSet<&str> = Default::default();
+        let (mut n, mut fresh) = (0i64, 0i64);
+        for (pub_t, nid, reg, source) in posts.iter().filter(|p| p.0 > t - window && p.0 <= t) {
+            n += 1;
+            if *pub_t > t - 3600 {
+                fresh += 1;
+            }
+            src.insert(source.as_str());
+            if let Some(r) = reg {
+                *regions.entry(r.as_str()).or_default() += 1;
+            }
+            if let Some(id) = nid {
+                *nar.entry(*id).or_default() += 1;
+            }
+        }
+        let mut top: Vec<(i64, i64)> = nar.into_iter().collect();
+        top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        top.truncate(12);
+        used.extend(top.iter().map(|x| x.0));
+        frames.push(json!({ "t": t, "n": n, "new": fresh, "src": src.len(), "regions": regions, "top": top }));
+    }
+    let mut labels = serde_json::Map::new();
+    for id in used {
+        if let Ok(l) = c.query_row("SELECT label FROM narratives WHERE id=?1", params![id], |r| r.get::<_, String>(0)) {
+            labels.insert(id.to_string(), json!(l));
+        }
+    }
+    Ok(Json(json!({ "start": start, "end": end, "step": 3600, "window": window / 3600, "frames": frames, "labels": labels })))
+}
+
 async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
     let _ = user_of(&app, &h)?;
     let c = app.db.lock().unwrap();
@@ -291,14 +347,8 @@ fn day(s: &str, end: bool) -> Option<i64> {
 
 async fn search(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<SearchQ>) -> Res {
     let u = user_of(&app, &h)?;
-    let mut sql = String::from("SELECT p.title,p.url,p.source,p.platform,p.region,p.published,p.narrative_id FROM posts p WHERE 1=1");
+    let mut sql = String::from("SELECT p.title,p.url,p.source,p.platform,p.region,p.published,p.narrative_id,p.summary FROM posts p WHERE 1=1");
     let mut args: Vec<Sql> = Vec::new();
-    if let Some(t) = q.q.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        let like = format!("%{}%", t.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
-        sql += " AND (p.title LIKE ? ESCAPE '\\' OR p.summary LIKE ? ESCAPE '\\')";
-        args.push(Sql::Text(like.clone()));
-        args.push(Sql::Text(like));
-    }
     if let Some(t) = q.from.as_deref().and_then(|d| day(d, false)) {
         sql += " AND p.published >= ?";
         args.push(Sql::Integer(t));
@@ -313,16 +363,24 @@ async fn search(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<SearchQ>) 
             args.push(Sql::Text(v.to_string()));
         }
     }
-    sql += " ORDER BY p.published DESC LIMIT 200";
+    // Words are matched without accents or case, all of them must be present ("armee" finds "armée").
+    let words: Vec<String> = q.q.as_deref().map(|t| crate::nlp::strip_accents(&t.to_lowercase()).split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+    sql += if words.is_empty() { " ORDER BY p.published DESC LIMIT 200" } else { " ORDER BY p.published DESC LIMIT 5000" };
     let c = app.db.lock().unwrap();
     let mut st = c.prepare(&sql).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
     let rows: Vec<Value> = st
         .query_map(params_from_iter(args), |r| {
+            let hay = crate::nlp::strip_accents(&format!("{} {}", r.get::<_, String>(0)?, r.get::<_, String>(7)?).to_lowercase());
+            if !words.iter().all(|w| hay.contains(w.as_str())) {
+                return Ok(Value::Null);
+            }
             Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
                        "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "narrative_id": r.get::<_, Option<i64>>(6)? }))
         })
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
         .flatten()
+        .filter(|v| !v.is_null())
+        .take(200)
         .collect();
     db::audit(&c, &u.name, "recherche", q.q.as_deref().unwrap_or(""));
     Ok(Json(json!({ "results": rows })))
@@ -757,6 +815,7 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/sources", post(add_source))
         .route("/api/sources/:id", delete(del_source))
         .route("/api/audit", get(audit_log))
+        .route("/api/timeline", get(timeline))
         .route("/api/post/:id/detach", post(detach_post))
         .route("/api/refutations", get(list_refutations).post(add_refutation))
         .route("/api/refutations/:id", delete(del_refutation))
