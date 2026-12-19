@@ -63,6 +63,9 @@
     <div class="stage mapwrap">
       <div id="maptip" class="maptip"></div>
       <svg id="map" role="img" aria-label="Carte du Cameroun et des pays voisins"></svg>
+      <div class="layers" id="layers" role="group" aria-label="Couches de la carte">
+        <button data-l="nb" class="on" data-i="l_nb">Pays voisins</button><button data-l="city" class="on" data-i="l_city">Villes</button><button data-l="grat" class="on" data-i="l_grid">Grille</button><button data-l="sweep" class="on" data-i="l_sweep">Balayage</button></div>
+      <div class="unloc" id="unloc"></div>
       <div class="scale"><span data-i="few">peu</span><i></i><span data-i="many">beaucoup</span></div>
       <div class="dock sb-panel"><div class="figures" id="kpis"></div></div>
     </div>
@@ -142,6 +145,7 @@
 
   <section id="v-audit" class="view hidden"><div class="panel"><div class="ptitle" data-i="n_audit">JOURNAL</div><div id="auditlist" class="list"></div></div></section>
   </main>
+<div id="ticker" class="ticker" aria-label="Titres des récits"></div>
 <div id="scrim"></div>
 <aside id="detail" class="drawer" aria-label="Détail du récit"></aside>
 <div class="legal" id="legal">Limites des régions : geoBoundaries / Wikimedia, CC BY 3.0. Les régions sont déduites des lieux cités dans les textes.</div>

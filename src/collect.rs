@@ -180,10 +180,28 @@ pub struct Report {
 }
 
 /// One full cycle. The database lock is never held across a network call.
+/// Posts stored before the locality dictionary grew get their region now. Returns how many were placed.
+pub fn backfill_regions(c: &Connection) -> usize {
+    let rows: Vec<(i64, String, String)> = c
+        .prepare("SELECT id,title,summary FROM posts WHERE region IS NULL ORDER BY published DESC LIMIT 3000")
+        .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
+    let mut n = 0;
+    for (id, t, su) in rows {
+        if let Some(r) = nlp::region(&format!("{t} {su}")) {
+            if c.execute("UPDATE posts SET region=?1 WHERE id=?2", params![r, id]).is_ok() {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
 pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report {
     let mut rep = Report::default();
     let (keywords, feeds): (Vec<String>, Vec<(String, String)>) = {
         let c = db.lock().unwrap();
+        backfill_regions(&c);
         let k = c
             .prepare("SELECT term FROM keywords WHERE active=1")
             .and_then(|mut s| s.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()))

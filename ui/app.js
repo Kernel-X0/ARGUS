@@ -28,9 +28,9 @@ const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_
 const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS").replace(/\bqr\b/g, "QR"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
-Object.assign(I18N.fr, { noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
+Object.assign(I18N.fr, { unloc: "publications sans lieu identifié", live: "En direct", l_nb: "Pays voisins", l_city: "Villes", l_grid: "Grille", l_sweep: "Balayage", noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
   h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "en propagation", h_high: "à risque élevé", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs période précédente" });
-Object.assign(I18N.en, { noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
+Object.assign(I18N.en, { unloc: "posts with no place identified", live: "Live", l_nb: "Neighbours", l_city: "Cities", l_grid: "Grid", l_sweep: "Sweep", noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
   h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "spreading", h_high: "high risk", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous period" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
@@ -123,7 +123,8 @@ function drawMap(list, hot) {
     const n = m[name] || 0, [dx, dy] = NUDGE[name] || [0, 0], x = r.c[0] + dx, y = r.c[1] + dy;
     return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 31}">${n}</text>` : ""}`;
   }).join("");
-  $("#map").innerHTML = g + land + labels + cities;
+  const sweep = `<defs><linearGradient id="swg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#45d8ff" stop-opacity="0"/><stop offset="1" stop-color="#45d8ff" stop-opacity=".16"/></linearGradient></defs><g class="sweep"><animateTransform attributeName="transform" type="rotate" from="0 330 480" to="360 330 480" dur="9s" repeatCount="indefinite"/><path d="M330 480L330 -300A780 780 0 0 1 700 -208Z" fill="url(#swg)"/><path d="M330 480L330 -300" stroke="#45d8ff" stroke-opacity=".5" stroke-width="2"/></g>`;
+  $("#map").innerHTML = g + land + sweep + labels + cities;
   const rank = [...list].sort((a, b) => b.n - a.n).slice(0, 5), top = rank[0] ? rank[0].n : 1;
   $("#regrank").innerHTML = rank.length ? rank.map(r => `<div class="rk"><span>${esc(r.region)}</span><i><b style="width:${Math.max(4, r.n / top * 100)}%"></b></i><em>${r.n}</em></div>`).join("") : "";
   const tip = $("#maptip"), wrap = $(".mapwrap");
@@ -176,7 +177,14 @@ async function loadDash(quiet) {
   $("#grouping").className = "tech " + (emb ? "on" : "off"); $("#grouping").textContent = emb ? t.g_emb : t.g_lex;
   const tension = Math.min(100, k.alerts * 30 + k.high * 12 + todo * 2);
   $("#tension").textContent = tension + " / 100"; requestAnimationFrame(() => { $("#tbar").style.width = tension + "%"; });
+  const located = d.regions.reduce((a, r) => a + r.n, 0), unl = Math.max(0, k.posts24 - located);
+  $("#unloc").innerHTML = k.posts24 && unl ? `<b>${unl}</b> ${t.unloc} (${Math.round(unl * 100 / k.posts24)} %)` : "";
+  const order = { "élevé": 0, moyen: 1, faible: 2 }, tk = [...d.narratives].sort((a, b) => (b.propagating - a.propagating) || (order[a.risk] - order[b.risk]) || (b.volume - a.volume)).slice(0, 14);
+  const items = tk.map(n => `<span class="it r-${esc(n.risk)}" data-id="${n.id}"><b>${n.propagating ? t.prop : t.risk[n.risk]}</b>${esc(n.label)}</span>`).join("");
+  $("#ticker").innerHTML = items ? `<div class="tag">${t.live}</div><div class="roll">${items}${items}</div>` : "";
+  $$("#ticker .it").forEach(el => el.onclick = () => { selected = +el.dataset.id; loadDetail(selected); });
   headline(d); drawMap(d.regions, hot); activity(d);
+  applyLayers();
   $$("#kpis .v").forEach(el => countUp(el));
   $("#refreshed").textContent = k.last_collect ? `${t.last} ${ago(k.last_collect)}` : "";
   const L = $("#list");
@@ -191,6 +199,9 @@ async function loadDash(quiet) {
   }).join("");
   $$(".row-story", L).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
 }
+const LAYERS = JSON.parse(localStorage.getItem("argus_layers") || "{}");
+function applyLayers() { $$("#layers button").forEach(b => { const on = LAYERS[b.dataset.l] !== false; b.classList.toggle("on", on); $("#map").classList.toggle("no-" + b.dataset.l, !on); }); }
+$$("#layers button").forEach(b => b.onclick = () => { LAYERS[b.dataset.l] = LAYERS[b.dataset.l] === false; localStorage.setItem("argus_layers", JSON.stringify(LAYERS)); applyLayers(); });
 function closeDetail() { $("#detail").classList.remove("open"); $("#scrim").classList.remove("on"); selected = null; }
 $("#scrim").onclick = closeDetail;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });

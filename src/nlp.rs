@@ -153,7 +153,19 @@ const REGIONS: &[(&str, &str)] = &[
     ("bangangte", "Ouest"), ("kribi", "Sud"), ("sangmelima", "Sud"), ("mbalmayo", "Centre"), ("bafia", "Centre"), ("obala", "Centre"),
     ("yagoua", "Extrême-Nord"), ("guider", "Nord"), ("tibati", "Adamaoua"), ("meiganga", "Adamaoua"),
     ("batouri", "Est"), ("abong-mbang", "Est"), ("tiko", "Sud-Ouest"), ("mundemba", "Sud-Ouest"), ("wum", "Nord-Ouest"), ("nkambe", "Nord-Ouest"),
-    ("ndop", "Nord-Ouest"), ("batibo", "Nord-Ouest"), ("mbengwi", "Nord-Ouest"), ("bonaberi", "Littoral")
+    ("ndop", "Nord-Ouest"), ("batibo", "Nord-Ouest"), ("mbengwi", "Nord-Ouest"), ("bonaberi", "Littoral"),
+    // Far North: the Boko Haram theatre in Cameroon, and its main localities.
+    ("haram", "Extrême-Nord"), ("kolofata", "Extrême-Nord"), ("mokolo", "Extrême-Nord"), ("fotokol", "Extrême-Nord"), ("makary", "Extrême-Nord"),
+    ("kaele", "Extrême-Nord"), ("bogo", "Extrême-Nord"), ("maga", "Extrême-Nord"), ("tokombere", "Extrême-Nord"), ("mayo-sava", "Extrême-Nord"),
+    ("mayo-tsanaga", "Extrême-Nord"), ("diamare", "Extrême-Nord"), ("logone-et-chari", "Extrême-Nord"),
+    ("poli", "Nord"), ("figuil", "Nord"), ("guider", "Nord"), ("rey-bouba", "Nord"), ("ngaoundal", "Adamaoua"), ("banyo", "Adamaoua"), ("tignere", "Adamaoua"),
+    ("yokadouma", "Est"), ("garoua-boulai", "Est"), ("moloundou", "Est"), ("lomie", "Est"), ("betare-oya", "Est"),
+    ("akonolinga", "Centre"), ("mbandjock", "Centre"), ("nanga-eboko", "Centre"), ("eseka", "Centre"), ("monatele", "Centre"), ("nkoteng", "Centre"), ("soa", "Centre"), ("mfoundi", "Centre"),
+    ("ambam", "Sud"), ("djoum", "Sud"), ("kye-ossi", "Sud"), ("campo", "Sud"), ("lolodorf", "Sud"), ("zoetele", "Sud"),
+    ("bafang", "Ouest"), ("bandjoun", "Ouest"), ("bamendjou", "Ouest"), ("noun", "Ouest"), ("menoua", "Ouest"), ("mifi", "Ouest"),
+    ("yabassi", "Littoral"), ("manjo", "Littoral"), ("penja", "Littoral"), ("mbanga", "Littoral"), ("dibombari", "Littoral"), ("wouri", "Littoral"),
+    ("muyuka", "Sud-Ouest"), ("tombel", "Sud-Ouest"), ("idenau", "Sud-Ouest"), ("bakassi", "Sud-Ouest"), ("fontem", "Sud-Ouest"), ("bangem", "Sud-Ouest"), ("ekondo-titi", "Sud-Ouest"),
+    ("ndu", "Nord-Ouest"), ("bali", "Nord-Ouest"), ("fundong", "Nord-Ouest"), ("jakiri", "Nord-Ouest"), ("oku", "Nord-Ouest"), ("belo", "Nord-Ouest"), ("bafut", "Nord-Ouest")
 ];
 
 /// Cameroonian region named in a text, from compound region names and main towns only.
@@ -182,6 +194,14 @@ mod tests {
         let c = vector("Le ministre inaugure une caserne à Garoua", "", &ign);
         assert!(cosine(&a, &b) > 0.5, "{}", cosine(&a, &b));
         assert!(cosine(&a, &c) < 0.2);
+    }
+
+    #[test]
+    fn more_localities_and_the_far_north_theatre() {
+        assert_eq!(region("Attaque de Boko Haram contre un poste militaire"), Some("Extrême-Nord"));
+        assert_eq!(region("Un convoi attaqué près de Kolofata"), Some("Extrême-Nord"));
+        assert_eq!(region("Reunion à Yokadouma"), Some("Est"));
+        assert_eq!(region("Le ministère signe un partenariat avec Hysacam"), None);
     }
 
     #[test]
