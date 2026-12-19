@@ -5,3 +5,4 @@ backups/
 .env
 data/
 local/
+tools/cache/

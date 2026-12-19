@@ -28,9 +28,9 @@ const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_
 const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS").replace(/\bqr\b/g, "QR"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
-Object.assign(I18N.fr, { g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
+Object.assign(I18N.fr, { noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
   h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "en propagation", h_high: "à risque élevé", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs période précédente" });
-Object.assign(I18N.en, { g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
+Object.assign(I18N.en, { noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
   h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "spreading", h_high: "high risk", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous period" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
@@ -74,7 +74,7 @@ function showApp() {
 }
 function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
-  closeDetail();
+  closeDetail(); document.body.classList.toggle("on-dash", v === "dash");
   $$(".view").forEach(s => s.classList.toggle("hidden", s.id !== "v-" + v));
   if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "audit") loadAudit(); if (v === "refs") loadRefs(); if (v === "reports") loadReports(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
 }
@@ -105,33 +105,37 @@ function heat(t) {
 const NUDGE = { Littoral: [44, -34], "Sud-Ouest": [-34, 30], "Nord-Ouest": [-14, -14], Ouest: [10, 6] };
 function drawMap(list, hot) {
   const m = Object.fromEntries(list.map(r => [r.region, r.n])), max = Math.max(1, ...Object.values(m)), t = T();
+  $("#map").setAttribute("viewBox", "-300 -225 1300 1300");
   let g = "";
-  for (let x = 0; x <= 667; x += 83) g += `<path class="grat" d="M${x} 0V1000"/>`;
-  for (let y = 0; y <= 1000; y += 83) g += `<path class="grat" d="M0 ${y}H667"/>`;
+  for (let x = -500; x <= 1100; x += 100) g += `<path class="grat" d="M${x} -200V1260"/>`;
+  for (let y = -200; y <= 1260; y += 100) g += `<path class="grat" d="M-560 ${y}H1140"/>`;
+  g += (CMR.neighbors || []).map(n => `<path class="nb" d="${n.d}"/>`).join("")
+    + (CMR.nlabels || []).map(n => `<text class="nbl" x="${n.x}" y="${n.y}">${esc(n.n)}</text>`).join("")
+    + (CMR.sea ? `<text class="sea" x="${CMR.sea.x}" y="${CMR.sea.y}" text-anchor="middle">${esc(CMR.sea.n)}</text>` : "");
   const land = Object.entries(CMR.regions).map(([name, r], i) => {
     const n = m[name] || 0, alert = hot.has(name);
-    return `<path class="land ${alert ? "alert" : ""}" style="--i:${i}" data-r="${esc(name)}" data-n="${n}" d="${r.d}" fill="${n ? heat(.12 + .88 * n / Math.max(max, 6)) : "#0d1b33"}"/>`;
+    return `<path class="land ${alert ? "alert" : ""}" style="--i:${i}" data-r="${esc(name)}" data-n="${n}" d="${r.d}" fill="${n ? heat(.12 + .88 * n / Math.max(max, 6)) : "#0b1a31"}"/>`;
   }).join("") + [...hot].filter(h => CMR.regions[h]).map(h => `<path class="pulse" d="${CMR.regions[h].d}"/>`).join("");
   const cities = CMR.cities.map(c => c.cap
     ? `<g class="city cap"><path d="M${c.x} ${c.y - 8}L${c.x + 7} ${c.y}L${c.x} ${c.y + 8}L${c.x - 7} ${c.y}Z"/><text x="${c.x + 12}" y="${c.y + 5}">${esc(c.n)}</text></g>`
     : `<g class="city"><circle cx="${c.x}" cy="${c.y}" r="3.6"/>${c.n === "Douala" ? `<text x="${c.x - 9}" y="${c.y + 18}" text-anchor="end">${esc(c.n)}</text>` : ""}<title>${esc(c.n)}</title></g>`).join("");
   const labels = Object.entries(CMR.regions).map(([name, r]) => {
     const n = m[name] || 0, [dx, dy] = NUDGE[name] || [0, 0], x = r.c[0] + dx, y = r.c[1] + dy;
-    return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}" text-anchor="middle">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 33}" text-anchor="middle">${n}</text>` : ""}`;
+    return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 31}">${n}</text>` : ""}`;
   }).join("");
   $("#map").innerHTML = g + land + labels + cities;
   const rank = [...list].sort((a, b) => b.n - a.n).slice(0, 5), top = rank[0] ? rank[0].n : 1;
   $("#regrank").innerHTML = rank.length ? rank.map(r => `<div class="rk"><span>${esc(r.region)}</span><i><b style="width:${Math.max(4, r.n / top * 100)}%"></b></i><em>${r.n}</em></div>`).join("") : "";
   const tip = $("#maptip"), wrap = $(".mapwrap");
   $$("#map .land").forEach(p => {
-    p.onmousemove = e => { const b = wrap.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 190) + "px"; tip.style.top = (e.clientY - b.top + 14) + "px";
+    p.onmousemove = e => { const b = wrap.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 220) + "px"; tip.style.top = (e.clientY - b.top + 14) + "px";
       tip.innerHTML = `<b>${esc(p.dataset.r)}</b> · ${p.dataset.n} ${t.postsw}`; tip.classList.add("on"); };
     p.onmouseleave = () => tip.classList.remove("on");
     p.onclick = () => { go("search"); fillRegions(); $("#sreg").value = p.dataset.r; runSearch(); };
   });
 }
 function activity(d) {
-  const t = T(), a = days === 1 ? d.hourly : d.daily, W = Math.max(320, $("#activity").clientWidth || 520), H = 170, L = 28, B = 26, T0 = 14;
+  const t = T(), a = days === 1 ? d.hourly : d.daily, W = Math.max(240, $("#activity").clientWidth || 290), H = 140, L = 28, B = 26, T0 = 14;
   const max = Math.max(4, ...a), n = a.length, bw = (W - L) / n, y = v => T0 + (H - B - T0) * (1 - v / max);
   const lab = i => {
     if (days === 1) return i === 0 ? "−24 h" : i === n - 1 ? t.now : i === 12 ? "−12 h" : "";
@@ -142,7 +146,7 @@ function activity(d) {
   const bars = a.map((v, i) => { const x = L + i * bw + bw * .18, w = bw * .64, yy = y(v), last = i === n - 1;
     return `<rect x="${x}" y="${yy}" width="${w}" height="${Math.max(v ? 2 : 0, H - B - yy)}" rx="2" fill="url(#${v && v === top ? "bg2" : "bg1"})" opacity="${v ? 1 : 0}"><title>${v}</title></rect>
       <text class="axis" x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${lab(i)}</text>`; }).join("");
-  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5fb0ff"/><stop offset="1" stop-color="#2a68c0"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4d58c"/><stop offset="1" stop-color="#c9922f"/></linearGradient></defs>${grid}${bars}</svg>`;
+  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a8cf0"/><stop offset="1" stop-color="#0d3f7c"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9aeaff"/><stop offset="1" stop-color="#1e9bff"/></linearGradient></defs>${grid}${bars}</svg>`;
 }
 function headline(d) {
   const t = T(), k = d.kpi, plural = (n, one, many) => n > 1 ? many : one;
@@ -153,7 +157,7 @@ function headline(d) {
   else if (!k.posts24) h = t.nodata;
   else h = t.calm;
   const top = [...d.regions].sort((a, b) => b.n - a.n)[0];
-  $("#dateline").textContent = `${t.sit} ${new Date().toLocaleDateString(lang, { day: "numeric", month: "long", year: "numeric" })}`;
+  $("#dateline").textContent = new Date().toLocaleDateString(lang, { day: "2-digit", month: "short", year: "numeric" });
   $("#headline").textContent = h;
   $("#subline").textContent = k.posts24 ? `${k.posts24} ${t.postsw} ${t.from} ${k.sources} ${t.srcs} ${span}.${top ? ` ${t.topreg} : ${top.region}.` : ""}` : t.nodata2;
 }
@@ -170,16 +174,20 @@ async function loadDash(quiet) {
   const hot = new Set(d.narratives.filter(n => n.region && (n.propagating || n.risk === "élevé")).map(n => n.region));
   const emb = d.grouping === "embeddings";
   $("#grouping").className = "tech " + (emb ? "on" : "off"); $("#grouping").textContent = emb ? t.g_emb : t.g_lex;
+  const tension = Math.min(100, k.alerts * 30 + k.high * 12 + todo * 2);
+  $("#tension").textContent = tension + " / 100"; requestAnimationFrame(() => { $("#tbar").style.width = tension + "%"; });
   headline(d); drawMap(d.regions, hot); activity(d);
   $$("#kpis .v").forEach(el => countUp(el));
   $("#refreshed").textContent = k.last_collect ? `${t.last} ${ago(k.last_collect)}` : "";
   const L = $("#list");
   if (!d.narratives.length) { L.innerHTML = `<div class="empty">${t.nonew}</div>`; return; }
   L.innerHTML = d.narratives.map(n => {
-    const mx = Math.max(1, ...n.daily);
-    return `<div class="row-story r-${esc(n.risk)}" data-id="${n.id}" tabindex="0"><span class="bar-rc"></span>
-      <div><div class="t">${esc(n.label)}</div><div class="m">${n.volume} ${n.volume > 1 ? t.postsw : t.postsw.replace(/s$/, "")} · ${n.sources} ${n.sources > 1 ? t.srcs : t.srcs.replace(/s$/, "")}${n.last_hour ? ` · ${n.last_hour} ${t.lasth}` : ""}${n.region ? ` · <span class="reg">${esc(n.region)}</span>` : ""}${n.status ? ` · <span class="st st-${esc(n.status)}">${t.status[n.status] || ""}</span>` : ""}</div></div>
-      <div class="s">${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}<span class="mini-bars">${n.daily.map(v => `<i style="height:${v ? Math.max(3, v / mx * 22) : 1}px;opacity:${v ? 1 : .25}"></i>`).join("")}</span></div></div>`;
+    const mx = Math.max(1, ...n.daily), one = w => w.replace(/s$/, "");
+    return `<div class="row-story r-${esc(n.risk)}" data-id="${n.id}" tabindex="0">
+      <div class="hd"><span class="reg">${esc(n.region || t.noreg)}</span>${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}</div>
+      <div class="t">${esc(n.label)}</div>
+      <div class="chips"><span class="c n">${n.volume} ${n.volume > 1 ? t.postsw : one(t.postsw)}</span><span class="c n">${n.sources} ${n.sources > 1 ? t.srcs : one(t.srcs)}</span>${n.last_hour ? `<span class="c">▲ ${n.last_hour} / h</span>` : ""}${n.status ? `<span class="st st-${esc(n.status)} badge">${t.status[n.status] || ""}</span>` : ""}
+        <span class="mini-bars">${n.daily.map(v => `<i style="height:${v ? Math.max(3, v / mx * 20) : 1}px;opacity:${v ? 1 : .25}"></i>`).join("")}</span></div></div>`;
   }).join("");
   $$(".row-story", L).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
 }

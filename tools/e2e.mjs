@@ -1,0 +1,84 @@
+// Real-browser test of the ARGUS interface: drives Chromium through the DevTools protocol
+// (real mouse and keyboard events), records JavaScript errors, failed requests and screenshots.
+// Usage: node tools/e2e.mjs http://127.0.0.1:8080 admin 'password' [outdir]
+import { spawn } from "node:child_process";
+import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const [base, user, pass, out = "e2e-out"] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const port = 9300 + Math.floor(Math.random() * 500);
+const chrome = spawn("chromium", ["--headless=new", "--no-sandbox", "--disable-gpu", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "argus-e2e-"))}`, "--window-size=1600,1000", "about:blank"], { stdio: "ignore" });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let ws, id = 0; const pending = new Map(); const problems = []; const results = [];
+async function connect() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const tabs = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+      const tab = tabs.find(t => t.type === "page");
+      if (tab) { ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((ok, ko) => { ws.onopen = ok; ws.onerror = ko; }); return; }
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error("Chromium ne répond pas");
+}
+const send = (method, params = {}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
+const ev = async expr => { const r = await send("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || "erreur JS"); return r.result?.result?.value; };
+const shot = async name => { const r = await send("Page.captureScreenshot", { format: "png" }); writeFileSync(join(out, name + ".png"), Buffer.from(r.result.data, "base64")); };
+const waitFor = async (expr, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await ev(expr).catch(() => false)) return true; await sleep(150); } return false; };
+const box = async sel => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({block:"center"}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width, r.height]; })()`);
+async function click(sel) {
+  const b = await box(sel); if (!b || !b[2]) throw new Error("introuvable ou invisible : " + sel);
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: b[0], y: b[1], button: "left", clickCount: 1 });
+  await sleep(120);
+}
+async function type(sel, text) { await click(sel); await ev(`document.querySelector(${JSON.stringify(sel)}).select?.()`); await send("Input.insertText", { text }); }
+async function step(name, fn) {
+  const before = problems.length;
+  try { await fn(); const bad = problems.slice(before); results.push({ name, ok: bad.length === 0, note: bad.join(" | ") }); }
+  catch (e) { results.push({ name, ok: false, note: String(e.message || e) }); await shot("ERREUR-" + name.replace(/\W+/g, "-")).catch(() => {}); }
+}
+
+await connect();
+ws.onmessage = m => {
+  const d = JSON.parse(m.data);
+  if (d.id && pending.has(d.id)) { pending.get(d.id)({ result: d.result, error: d.error }); pending.delete(d.id); return; }
+  if (d.method === "Runtime.exceptionThrown") problems.push("JS : " + (d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text).split("\n")[0]);
+  if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") problems.push("console.error : " + d.params.args.map(a => a.value ?? a.description).join(" ").slice(0, 160));
+  if (d.method === "Network.loadingFailed" && !d.params.canceled) problems.push("requête échouée : " + d.params.errorText);
+  if (d.method === "Network.responseReceived" && d.params.response.status >= 500) problems.push(`HTTP ${d.params.response.status} ${d.params.response.url}`);
+};
+for (const m of ["Page.enable", "Runtime.enable", "Network.enable"]) await send(m);
+const nav = async v => { await click(`#nav [data-v="${v}"]`); await sleep(500); };
+const visible = sel => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getBoundingClientRect().width > 0; })()`;
+
+await step("page de connexion", async () => { await send("Page.navigate", { url: base + "/" }); if (!(await waitFor(visible("#loginForm")))) throw new Error("formulaire absent"); await sleep(700); await shot("01-connexion"); });
+await step("mauvais mot de passe refusé", async () => { await type("#lu", user); await type("#lp", "mauvais-mot-de-passe"); if (await ev(visible("#lc"))) await type("#lc", "000000"); await click("#loginForm button"); if (!(await waitFor(`document.querySelector("#lerr").textContent.length > 0`))) throw new Error("aucun message d'erreur"); });
+await step("connexion", async () => { await ev(`document.querySelector("#lp").value=""`); await type("#lp", pass); await click("#loginForm button"); if (!(await waitFor(visible("#app")))) throw new Error("tableau de bord non affiché"); await sleep(1800); await shot("02-tableau-de-bord"); });
+await step("tableau de bord : carte, chiffres, liste", async () => {
+  const n = await ev(`document.querySelectorAll("#map .land").length`); if (n !== 10) throw new Error(n + " régions sur la carte au lieu de 10");
+  if (!(await ev(`document.querySelectorAll("#kpis .fig, #kpis .v").length > 0`))) throw new Error("pas de chiffres");
+});
+await step("fenêtre 24 h puis 7 jours", async () => { await click("#w1"); await sleep(700); await shot("03-24h"); await click("#w7"); await sleep(700); });
+await step("survol d'une région", async () => { const b = await box("#map .land"); await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: b[0], y: b[1] }); await sleep(300); if (!(await ev(`document.querySelector("#maptip").classList.contains("on")`))) throw new Error("info-bulle absente"); });
+await step("ouverture du détail d'un récit", async () => {
+  if (!(await ev(visible(".row-story")))) { results.push({ name: "(aucun récit à ouvrir)", ok: true, note: "" }); return; }
+  await click(".row-story"); if (!(await waitFor(`document.querySelector("#detail").classList.contains("open")`))) throw new Error("panneau fermé"); await sleep(500); await shot("04-detail");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await sleep(400);
+  if (await ev(`document.querySelector("#detail").classList.contains("open")`)) throw new Error("Échap ne ferme pas le panneau");
+});
+await step("recherche rapide (touche /)", async () => { await send("Input.dispatchKeyEvent", { type: "keyDown", key: "/", text: "/", code: "Slash" }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "/", code: "Slash" }); await sleep(200); await type("#quick", "Cameroun"); await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await sleep(900); if (!(await ev(visible("#v-search")))) throw new Error("page recherche non affichée"); await shot("05-recherche"); });
+for (const [v, label] of [["refs", "démentis"], ["reports", "rapports"], ["config", "sources"], ["users", "comptes"], ["audit", "journal"]]) {
+  await step("page " + label, async () => { await nav(v); if (!(await ev(visible("#v-" + v)))) throw new Error("page non affichée"); await shot("06-" + v); });
+}
+await step("créer un démenti", async () => { await nav("refs"); const t = "Test navigateur " + Date.now(); await type("#rft", t); await type("#rfb", "Texte de contrôle automatique."); await click("#rfform button"); if (!(await waitFor(`document.querySelector("#rflist").textContent.includes("Test navigateur")`))) throw new Error("démenti absent de la liste"); });
+await step("téléchargement du rapport PDF", async () => { const r = await ev(`fetch("/api/report.pdf?days=7").then(async r => [r.status, r.headers.get("content-type"), (await r.arrayBuffer()).byteLength])`); if (r[0] !== 200 || r[1] !== "application/pdf" || r[2] < 1500) throw new Error(JSON.stringify(r)); });
+await step("changement de langue", async () => { await nav("dash"); await click("#lang"); await sleep(400); const t = await ev(`document.querySelector("#nav [data-v=dash]").textContent`); await click("#lang"); await sleep(300); if (!/dashboard/i.test(t)) throw new Error("libellé : " + t); });
+await step("déconnexion", async () => { await click("#logout"); if (!(await waitFor(visible("#loginForm")))) throw new Error("retour à la connexion impossible"); });
+
+console.log("\nRésultats du test navigateur :");
+for (const r of results) console.log(`  ${r.ok ? "✓" : "✗"} ${r.name}${r.note ? "  → " + r.note : ""}`);
+const failed = results.filter(r => !r.ok).length;
+console.log(`\n${results.length - failed}/${results.length} étapes réussies ; captures dans ${out}/`);
+ws.close(); chrome.kill(); process.exit(failed ? 1 : 0);

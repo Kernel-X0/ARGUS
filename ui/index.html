@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ARGUS · Veille des récits publics</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23060d1a'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23e6b655' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23e6b655'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2303060c'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%2345d8ff' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%2345d8ff'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -26,7 +26,7 @@
 
 <main id="app" class="hidden">
   <header class="bar">
-    <div class="wordmark sm">ARGUS</div>
+    <div class="brand"><div class="wordmark sm">ARG<span>US</span></div><div class="wsub" data-i="tagline">Veille des récits publics</div></div>
     <nav id="nav">
       <button data-v="dash" class="on"><span data-i="n_dash">Tableau de bord</span></button>
       <button data-v="search"><span data-i="n_search">Recherche</span></button>
@@ -41,23 +41,38 @@
   </header>
 
   <section id="v-dash" class="view dash">
-    <div class="hero">
-      <div class="brief">
-        <div class="kicker" id="dateline"></div>
+    <aside class="col colL">
+      <div class="sb-panel sit">
+        <div class="ph"><span class="sb-title" data-i="sitt">Situation</span><span class="mono dim" id="dateline"></span></div>
         <h1 id="headline"></h1>
         <p class="sub" id="subline"></p>
-        <div class="rangebar"><div class="range" role="group"><button data-days="1" id="w1">24 h</button><button data-days="7" id="w7" class="on">7 jours</button></div><span id="grouping" class="tech"></span></div>
-        <div class="figures" id="kpis"></div>
-        <section class="activity"><h3 data-i="act">Activité</h3><div id="activity"></div></section>
-        <section class="stories"><h3 data-i="stories">Récits à traiter</h3><div id="list" class="list"></div></section>
+        <div class="tension" title="Indice de tension : 30 points par récit en propagation rapide, 12 par récit à risque élevé, 2 par récit à qualifier (plafonné à 100)">
+          <div class="trow"><span data-i="tens">Indice de tension</span><b id="tension"></b></div><div class="tbar"><i id="tbar"></i></div></div>
       </div>
-      <div class="mapwrap">
-        <div id="maptip" class="maptip"></div>
-        <svg id="map" viewBox="0 0 667 1000" role="img" aria-label="Carte des régions du Cameroun"></svg>
-        <div class="legend"><span data-i="few">peu</span><i></i><span data-i="many">beaucoup</span></div>
+      <div class="sb-panel">
+        <div class="ph"><span class="sb-title" data-i="act">Activité</span>
+          <div class="range" role="group"><button data-days="1" id="w1">24 h</button><button data-days="7" id="w7" class="on">7 j</button></div></div>
+        <div id="activity"></div>
+      </div>
+      <div class="sb-panel">
+        <div class="ph"><span class="sb-title" data-i="regt">Régions les plus citées</span></div>
         <div id="regrank" class="regrank"></div>
       </div>
+    </aside>
+
+    <div class="stage mapwrap">
+      <div id="maptip" class="maptip"></div>
+      <svg id="map" role="img" aria-label="Carte du Cameroun et des pays voisins"></svg>
+      <div class="scale"><span data-i="few">peu</span><i></i><span data-i="many">beaucoup</span></div>
+      <div class="dock sb-panel"><div class="figures" id="kpis"></div></div>
     </div>
+
+    <aside class="col colR">
+      <div class="sb-panel feed">
+        <div class="ph"><span class="sb-title" data-i="stories">Récits à traiter</span><span id="grouping" class="tech"></span></div>
+        <div id="list" class="list"></div>
+      </div>
+    </aside>
   </section>
 
   <section id="v-search" class="view hidden">
@@ -129,7 +144,7 @@
   </main>
 <div id="scrim"></div>
 <aside id="detail" class="drawer" aria-label="Détail du récit"></aside>
-<div class="legal">Limites des régions : geoBoundaries / Wikimedia, CC BY 3.0. Les régions sont déduites des lieux cités dans les textes.</div>
+<div class="legal" id="legal">Limites des régions : geoBoundaries / Wikimedia, CC BY 3.0. Les régions sont déduites des lieux cités dans les textes.</div>
 <script src="/map.js"></script>
 <script src="/app.js"></script>
 </body>
