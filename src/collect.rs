@@ -235,6 +235,7 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
     }
     connectors(db, http, &keywords, &rules, &mut rep).await;
     let ignore: HashSet<String> = keywords.iter().flat_map(|k| nlp::tokens(k)).collect();
+    crate::embed::fill_missing(db).await;
     {
         let c = db.lock().unwrap();
         rep.grouped = narrative::assign_pending(&c, &ignore).unwrap_or(0);

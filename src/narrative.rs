@@ -1,6 +1,6 @@
 //! F2 grouping into narratives and F3 propagation detection.
 
-use crate::{db, nlp};
+use crate::{db, embed, nlp};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -9,42 +9,94 @@ use std::collections::{HashMap, HashSet};
 pub const JOIN_THRESHOLD: f32 = 0.42;
 const WINDOW_HOURS: i64 = 72;
 
+/// With embeddings, a post joins a narrative when the meaning is close (cosine of the vectors),
+/// or when it is moderately close and the vocabulary confirms it. Thresholds were set on a small
+/// labelled set (tools/regroupement-eval.tsv) and favour precision: a wrong merge would inflate
+/// a narrative and could trigger a false alert.
+pub const EMB_JOIN: f32 = 0.70;
+pub const EMB_ASSIST: f32 = 0.58;
+pub const LEX_ASSIST: f32 = 0.35;
+
+/// `emb`: cosine between the post and the narrative centre, when both have a vector.
+pub fn joins(lex: f32, emb: Option<f32>) -> bool {
+    match emb {
+        Some(e) => e >= EMB_JOIN || (e >= EMB_ASSIST && lex >= LEX_ASSIST),
+        None => lex >= JOIN_THRESHOLD,
+    }
+}
+
+struct Cand {
+    id: i64,
+    lex: nlp::Vector,
+    emb: Option<Vec<f32>>,
+    n: i64,
+}
+
 /// Groups every post that has no narrative yet. Returns how many were placed.
 pub fn assign_pending(conn: &Connection, ignore: &HashSet<String>) -> anyhow::Result<usize> {
     let cutoff = db::now() - WINDOW_HOURS * 3600;
-    let mut recent: Vec<(i64, nlp::Vector)> = {
-        let mut st = conn.prepare("SELECT id, vec FROM narratives WHERE updated >= ?1")?;
-        let rows = st.query_map(params![cutoff], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
-        rows.filter_map(|r| r.ok()).map(|(id, v)| (id, serde_json::from_str(&v).unwrap_or_default())).collect()
+    let mut recent: Vec<Cand> = {
+        let mut st = conn.prepare("SELECT id, vec, emb, emb_n FROM narratives WHERE updated >= ?1")?;
+        let rows = st.query_map(params![cutoff], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<Vec<u8>>>(2)?, r.get::<_, i64>(3)?)))?;
+        rows.filter_map(|r| r.ok())
+            .map(|(id, v, e, n)| Cand { id, lex: serde_json::from_str(&v).unwrap_or_default(), emb: e.and_then(|b| embed::from_blob(&b)), n })
+            .collect()
     };
-    let pending: Vec<(i64, String, String, i64)> = {
-        let mut st = conn.prepare("SELECT id, title, summary, published FROM posts WHERE narrative_id IS NULL ORDER BY published")?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    // Narratives created before embeddings existed get their centre from the vectors of their posts.
+    for c in recent.iter_mut().filter(|c| c.emb.is_none()) {
+        let mut st = conn.prepare("SELECT emb FROM posts WHERE narrative_id=?1 AND emb IS NOT NULL")?;
+        let vs: Vec<Vec<f32>> = st.query_map(params![c.id], |r| r.get::<_, Vec<u8>>(0))?.flatten().filter_map(|b| embed::from_blob(&b)).collect();
+        if let Some(first) = vs.first() {
+            let mut centre = first.clone();
+            for (i, v) in vs.iter().enumerate().skip(1) {
+                centre = embed::fold(&centre, i as i64, v);
+            }
+            c.n = vs.len() as i64;
+            c.emb = Some(centre);
+        }
+    }
+    let pending: Vec<(i64, String, String, i64, Option<Vec<u8>>)> = {
+        let mut st = conn.prepare("SELECT id, title, summary, published, emb FROM posts WHERE narrative_id IS NULL ORDER BY published")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
         rows.filter_map(|r| r.ok()).collect()
     };
     let mut placed = 0;
-    for (pid, title, summary, published) in pending {
+    for (pid, title, summary, published, blob) in pending {
         let v = nlp::vector(&title, &summary, ignore);
+        let pe = blob.and_then(|b| embed::from_blob(&b));
         let best = recent
             .iter()
             .enumerate()
-            .map(|(i, (_, nv))| (i, nlp::cosine(&v, nv)))
-            .filter(|(_, c)| *c >= JOIN_THRESHOLD)
+            .filter_map(|(i, c)| {
+                let lex = nlp::cosine(&v, &c.lex);
+                let emb = pe.as_ref().zip(c.emb.as_ref()).map(|(a, b)| embed::cos(a, b));
+                joins(lex, emb).then(|| (i, emb.unwrap_or(lex)))
+            })
             .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         let nid = match best {
             Some((i, _)) => {
-                nlp::merge(&mut recent[i].1, &v, 60);
-                let id = recent[i].0;
-                conn.execute("UPDATE narratives SET vec=?1, updated=MAX(updated,?2) WHERE id=?3", params![serde_json::to_string(&recent[i].1)?, published, id])?;
-                id
+                nlp::merge(&mut recent[i].lex, &v, 60);
+                if let Some(e) = &pe {
+                    recent[i].emb = Some(match &recent[i].emb {
+                        Some(c) => embed::fold(c, recent[i].n, e),
+                        None => e.clone(),
+                    });
+                    recent[i].n += 1;
+                }
+                let c = &recent[i];
+                conn.execute(
+                    "UPDATE narratives SET vec=?1, emb=?2, emb_n=?3, updated=MAX(updated,?4) WHERE id=?5",
+                    params![serde_json::to_string(&c.lex)?, c.emb.as_ref().map(|e| embed::to_blob(e)), c.n, published, c.id],
+                )?;
+                c.id
             }
             None => {
                 conn.execute(
-                    "INSERT INTO narratives(label,vec,created,updated) VALUES (?1,?2,?3,?3)",
-                    params![title, serde_json::to_string(&v)?, published],
+                    "INSERT INTO narratives(label,vec,emb,emb_n,created,updated) VALUES (?1,?2,?3,?4,?5,?5)",
+                    params![title, serde_json::to_string(&v)?, pe.as_ref().map(|e| embed::to_blob(e)), pe.is_some() as i64, published],
                 )?;
                 let id = conn.last_insert_rowid();
-                recent.push((id, v));
+                recent.push(Cand { id, lex: v, emb: pe.clone(), n: pe.is_some() as i64 });
                 id
             }
         };
@@ -52,6 +104,16 @@ pub fn assign_pending(conn: &Connection, ignore: &HashSet<String>) -> anyhow::Re
         placed += 1;
     }
     Ok(placed)
+}
+
+/// Dissolves the narratives nobody has qualified yet and groups their posts again. Qualified
+/// narratives, and what an analyst wrote about them, are never touched.
+pub fn regroup(conn: &Connection, ignore: &HashSet<String>) -> anyhow::Result<(usize, usize)> {
+    let loose: i64 = conn.query_row("SELECT COUNT(*) FROM narratives WHERE status IS NULL", [], |r| r.get(0))?;
+    conn.execute("UPDATE posts SET narrative_id=NULL WHERE narrative_id IN (SELECT id FROM narratives WHERE status IS NULL)", [])?;
+    conn.execute("DELETE FROM narratives WHERE status IS NULL", [])?;
+    let placed = assign_pending(conn, ignore)?;
+    Ok((loose as usize, placed))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,5 +267,61 @@ mod tests {
         assert_eq!(ov.len(), 2, "{ov:?}");
         assert_eq!(ov[0]["volume24"], 3);
         assert_eq!(ov[0]["propagating"], true);
+    }
+
+    fn unit(i: usize, mix: Option<(usize, f32)>) -> Vec<f32> {
+        let mut v = vec![0.0; embed::DIM];
+        v[i] = 1.0;
+        if let Some((j, w)) = mix {
+            v[j] = w;
+        }
+        embed::normalise(v)
+    }
+
+    #[test]
+    fn meaning_beats_vocabulary_when_vectors_exist() {
+        assert!(joins(0.0, Some(0.9)), "close meaning, no shared word");
+        assert!(!joins(0.8, Some(0.2)), "same words, different meaning");
+        assert!(joins(0.5, Some(0.62)) && !joins(0.1, Some(0.62)), "moderate: vocabulary must confirm");
+        assert!(joins(0.5, None) && !joins(0.3, None), "no vectors: the lexical rule applies");
+    }
+
+    #[test]
+    fn groups_by_embedding_and_keeps_centres() {
+        let conn = crate::db::open(":memory:").unwrap();
+        let now = db::now();
+        let add = |url: &str, title: &str, e: Vec<f32>| {
+            conn.execute("INSERT INTO posts(url,title,summary,source,platform,published,fetched,emb) VALUES (?1,?2,'','S','presse',?3,?3,?4)", params![url, title, now - 60, embed::to_blob(&e)]).unwrap();
+        };
+        // a and b share no word but their vectors are close; c shares words with a but is far away
+        add("a", "Soldats tués dans une embuscade", unit(0, None));
+        add("b", "Deux militaires morts lors d'une attaque", unit(0, Some((1, 0.3))));
+        add("c", "Soldats tués dans un accident de la route", unit(5, None));
+        let ign: HashSet<String> = HashSet::new();
+        assert_eq!(assign_pending(&conn, &ign).unwrap(), 3);
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM narratives", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
+        let same: i64 = conn.query_row("SELECT COUNT(DISTINCT narrative_id) FROM posts WHERE url IN ('a','b')", [], |r| r.get(0)).unwrap();
+        assert_eq!(same, 1);
+        let centre_n: i64 = conn.query_row("SELECT MAX(emb_n) FROM narratives", [], |r| r.get(0)).unwrap();
+        assert_eq!(centre_n, 2);
+    }
+
+    #[test]
+    fn regroup_spares_qualified_narratives() {
+        let conn = crate::db::open(":memory:").unwrap();
+        let now = db::now();
+        for (u, t) in [("a", "Fausse vidéo de caserne à Bamenda"), ("b", "Vidéo de caserne à Bamenda : c'est faux")] {
+            conn.execute("INSERT INTO posts(url,title,summary,source,platform,published,fetched) VALUES (?1,?2,'','S','presse',?3,?3)", params![u, t, now - 60]).unwrap();
+        }
+        let ign: HashSet<String> = HashSet::new();
+        assign_pending(&conn, &ign).unwrap();
+        conn.execute("UPDATE narratives SET status='faux', note='vu'", []).unwrap();
+        conn.execute("INSERT INTO posts(url,title,summary,source,platform,published,fetched) VALUES ('c','Autre sujet sans rapport','','S','presse',?1,?1)", params![now]).unwrap();
+        assign_pending(&conn, &ign).unwrap();
+        let (dissolved, placed) = regroup(&conn, &ign).unwrap();
+        assert_eq!((dissolved, placed), (1, 1));
+        let kept: i64 = conn.query_row("SELECT COUNT(*) FROM narratives WHERE status='faux' AND note='vu'", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 1);
     }
 }

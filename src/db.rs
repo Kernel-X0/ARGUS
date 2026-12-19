@@ -36,6 +36,13 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
+    // Columns added after the first release: embeddings of posts, narratives (centre) and refutations.
+    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB")] {
+        let has: bool = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{t}') WHERE name='{c}'"))?.exists([])?;
+        if !has {
+            conn.execute(&format!("ALTER TABLE {t} ADD COLUMN {c} {ty}"), [])?;
+        }
+    }
     seed(&conn)?;
     Ok(conn)
 }

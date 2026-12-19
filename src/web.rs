@@ -229,7 +229,8 @@ async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i
         st.query_map(params![id], |r| Ok(json!({ "region": r.get::<_, String>(0)?, "n": r.get::<_, i64>(1)? }))).unwrap().flatten().collect()
     };
     let label = n["label"].as_str().unwrap_or("").to_string();
-    let suggestions = refutations::suggest(&c, &label, 3);
+    let centre: Option<Vec<f32>> = c.query_row("SELECT emb FROM narratives WHERE id=?1", params![id], |r| r.get::<_, Option<Vec<u8>>>(0)).ok().flatten().and_then(|b| crate::embed::from_blob(&b));
+    let suggestions = refutations::suggest(&c, &label, centre.as_deref(), 3);
     Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions })))
 }
 
@@ -337,7 +338,7 @@ async fn list_keywords(State(app): State<Ctx>, h: HeaderMap) -> Res {
         .flatten()
         .collect();
     let (yt, tg) = collect::connectors_enabled();
-    Ok(Json(json!({ "keywords": k, "sources": s, "connectors": { "youtube": yt, "telegram": tg } })))
+    Ok(Json(json!({ "keywords": k, "sources": s, "grouping": if crate::embed::get().is_some() { "embeddings" } else { "lexical" }, "connectors": { "youtube": yt, "telegram": tg } })))
 }
 
 #[derive(Deserialize)]
@@ -596,8 +597,15 @@ async fn add_refutation(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewR
     if url.as_deref().is_some_and(|x| !(x.starts_with("http://") || x.starts_with("https://"))) {
         return Err(err(StatusCode::BAD_REQUEST, "le lien doit commencer par http:// ou https://"));
     }
+    let vector: Option<Vec<u8>> = match crate::embed::get() {
+        Some(e) => {
+            let text = crate::embed::post_text(title, &body);
+            tokio::task::spawn_blocking(move || e.embed(&[text]).ok().and_then(|mut v| v.pop()).map(|v| crate::embed::to_blob(&v))).await.ok().flatten()
+        }
+        None => None,
+    };
     let c = app.db.lock().unwrap();
-    c.execute("INSERT INTO refutations(title,body,url,narrative_id,created_by,created) VALUES (?1,?2,?3,?4,?5,?6)", params![title, body, url, b.narrative_id, u.name, db::now()])
+    c.execute("INSERT INTO refutations(title,body,url,narrative_id,created_by,created,emb) VALUES (?1,?2,?3,?4,?5,?6,?7)", params![title, body, url, b.narrative_id, u.name, db::now(), vector])
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "enregistrement impossible"))?;
     let id = c.last_insert_rowid();
     db::audit(&c, &u.name, "démenti ajouté", &format!("{id} : {title}"));

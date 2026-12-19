@@ -2,6 +2,7 @@ mod alerts;
 mod auth;
 mod collect;
 mod db;
+mod embed;
 mod narrative;
 mod nlp;
 mod pdf;
@@ -21,6 +22,8 @@ const HELP: &str = "ARGUS — veille des récits et rumeurs publics
   argus adduser <nom> <admin|analyste|lecteur>   crée un compte (mot de passe : variable ARGUS_PASSWORD ou entrée standard)
   argus serve [--addr 127.0.0.1:8080] [--db argus.db] [--every 15] [--secure-cookie] [--no-2fa]
   argus report [--db argus.db] [--days 7] [--out rapport.pdf]   génère le rapport PDF
+  argus model install [--db argus.db]            télécharge le modèle d'embeddings (une seule fois)
+  argus regroup --yes [--db argus.db]            regroupe de nouveau les récits non qualifiés (après installation du modèle)
   argus alerts [--db argus.db]                   évalue et envoie les alertes en attente (sans collecte)
   argus collect [--db argus.db] [--show-rejected]  un cycle de collecte puis arrêt (--show-rejected : titres écartés)
 
@@ -30,6 +33,13 @@ Le premier compte doit être créé en ligne de commande ; la double authentific
 async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dbpath = arg(&args, "--db").unwrap_or_else(|| "argus.db".into());
+    if matches!(args.first().map(String::as_str), Some("serve" | "collect" | "alerts" | "regroup")) {
+        if embed::init(&embed::model_dir(&dbpath)) {
+            eprintln!("regroupement : embeddings (modèle multilingue local)");
+        } else {
+            eprintln!("regroupement : lexical (modèle non installé : argus model install)");
+        }
+    }
     match args.first().map(String::as_str) {
         Some("adduser") => {
             let (Some(name), Some(role)) = (args.get(1), args.get(2)) else { anyhow::bail!("{HELP}") };
@@ -64,8 +74,9 @@ async fn main() -> anyhow::Result<()> {
             // Groups what is pending, then evaluates and sends the alerts, without collecting.
             let conn = db::open(&dbpath)?;
             let ign = std::collections::HashSet::new();
-            let _ = narrative::assign_pending(&conn, &ign);
             let app = web::App::new(conn, false);
+            embed::fill_missing(&app.db).await;
+            let _ = narrative::assign_pending(&app.db.lock().unwrap(), &ign);
             let o = alerts::run(&app.db, &app.http).await;
             println!("{} alerte(s), {} envoi(s)", o.alerts, o.sent);
             for e in o.errors {
@@ -78,6 +89,82 @@ async fn main() -> anyhow::Result<()> {
             let out = arg(&args, "--out").unwrap_or_else(|| report::file_name(db::now()));
             std::fs::write(&out, report::build(&conn, days))?;
             println!("rapport écrit : {out}");
+        }
+        Some("regroup") => {
+            let conn = db::open(&dbpath)?;
+            if !args.iter().any(|a| a == "--yes") {
+                anyhow::bail!("Cette commande défait les récits non qualifiés et regroupe leurs publications. Ajoutez --yes pour confirmer.");
+            }
+            let app = web::App::new(conn, false);
+            // Vectors are recomputed: the text preparation may have changed since they were stored.
+            let _ = app.db.lock().unwrap().execute("UPDATE posts SET emb=NULL", []);
+            let n = embed::fill_missing(&app.db).await;
+            let (dissolved, placed) = narrative::regroup(&app.db.lock().unwrap(), &Default::default())?;
+            println!("{n} publications vectorisées ; {dissolved} récits défaits, {placed} publications regroupées.");
+        }
+        Some("model") => {
+            let dir = embed::model_dir(&dbpath);
+            match args.get(1).map(String::as_str) {
+                Some("install") => {
+                    println!("Modèle d'embeddings multilingue (≈ 470 Mo) vers {}", dir.display());
+                    embed::install(&dir).await?;
+                    embed::Embedder::load(&dir)?;
+                    println!("Modèle installé et vérifié.");
+                }
+                Some("test") => {
+                    let texts: Vec<String> = args[2..].iter().filter(|a| !a.starts_with("--") && *a != &dbpath).cloned().collect();
+                    let e = embed::Embedder::load(&dir)?;
+                    let t0 = std::time::Instant::now();
+                    let v = e.embed(&texts)?;
+                    eprintln!("{} textes en {} ms", texts.len(), t0.elapsed().as_millis());
+                    for i in 0..texts.len() {
+                        for j in i + 1..texts.len() {
+                            println!("{:.3}  [{}] ~ [{}]", embed::cos(&v[i], &v[j]), i, j);
+                        }
+                    }
+                }
+                Some("eval") => {
+                    // tools/regroupement-eval.tsv: label<TAB>text A<TAB>text B (1 = same story)
+                    let file = args.get(2).ok_or_else(|| anyhow::anyhow!("fichier .tsv manquant"))?;
+                    let rows: Vec<(bool, String, String)> = std::fs::read_to_string(file)?
+                        .lines()
+                        .filter_map(|l| {
+                            let mut p = l.split('\t');
+                            Some((p.next()? == "1", p.next()?.to_string(), p.next()?.to_string()))
+                        })
+                        .collect();
+                    let e = embed::Embedder::load(&dir)?;
+                    let none = std::collections::HashSet::new();
+                    let mut scored: Vec<(bool, f32, f32, String, String)> = Vec::new();
+                    for (pos, a, b) in rows {
+                        let v = e.embed(&[a.clone(), b.clone()])?;
+                        let lex = nlp::cosine(&nlp::vector(&a, "", &none), &nlp::vector(&b, "", &none));
+                        scored.push((pos, embed::cos(&v[0], &v[1]), lex, a, b));
+                    }
+                    for (pos, c, l, a, b) in &scored {
+                        println!("{} emb {:.2} lex {:.2}  {} | {}", if *pos { "+" } else { "-" }, c, l, a.chars().take(48).collect::<String>(), b.chars().take(48).collect::<String>());
+                    }
+                    let report = |name: &str, idx: usize| {
+                        let pick = |s: &(bool, f32, f32, String, String)| if idx == 0 { s.1 } else { s.2 };
+                        let mut best = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                        for t in (0..100).map(|i| i as f32 / 100.0) {
+                            let (mut tp, mut fp, mut fneg) = (0.0f32, 0.0f32, 0.0f32);
+                            for s in &scored {
+                                let join = pick(s) >= t;
+                                match (s.0, join) { (true, true) => tp += 1.0, (false, true) => fp += 1.0, (true, false) => fneg += 1.0, _ => {} }
+                            }
+                            let (p, r) = (if tp + fp > 0.0 { tp / (tp + fp) } else { 1.0 }, tp / (tp + fneg).max(1.0));
+                            let f = if p + r > 0.0 { 2.0 * p * r / (p + r) } else { 0.0 };
+                            if f > best.0 { best = (f, t, p, r); }
+                        }
+                        println!("{name} : meilleur seuil {:.2} -> F1 {:.2} (précision {:.2}, rappel {:.2})", best.1, best.0, best.2, best.3);
+                    };
+                    println!("{} paires", scored.len());
+                    report("embeddings", 0);
+                    report("lexical   ", 1);
+                }
+                _ => println!("argus model install | argus model test \"texte A\" \"texte B\" …"),
+            }
         }
         Some("health") => {
             // Used by the container health check: no curl in the image.
