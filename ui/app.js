@@ -24,6 +24,14 @@ const I18N = {
     save: "SAVE", clear: "CLEAR", saved: "Saved", regions: "Regions mentioned", posts: "Posts", hourly: "Posts per hour (48 h)", noresults: "No result", nonew: "No data: run a collection (Sources tab).",
     nokey: "no key", collecting: "Collecting…", ago: "", min: "min ago", h: "h ago", d: "d ago", by: "by", refutation: "Official statement" },
 };
+const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_config","n_audit","n_refs","n_reports","n_users","newref","rep7","rep30","sugg","mkref","newuser","create","add","go","collect","save","clear","k_posts","k_nar","k_alert","k_high","k_src","alerttitle","kwtitle","srctitle","stories","qualify","reset","off","on","out","test","sent","unq"];
+const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS"); return l.charAt(0).toUpperCase() + l.slice(1); };
+for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
+I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
+Object.assign(I18N.fr, { act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits en cours", pick: "Sélectionnez un récit pour voir son détail.",
+  h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "à surveiller en premier", h_high: "à qualifier", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs 24 h précédentes" });
+Object.assign(I18N.en, { act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Active narratives", pick: "Select a narrative to see its details.",
+  h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "watch these first", h_high: "to qualify", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous 24 h" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
 const REGIONS = ["Adamaoua", "Centre", "Est", "Extrême-Nord", "Littoral", "Nord", "Nord-Ouest", "Ouest", "Sud", "Sud-Ouest"];
@@ -58,7 +66,7 @@ function spark(a, w = 120, h = 26) {
 function showLogin() { clearInterval(timer); $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); me = null; }
 function showApp() {
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
-  $("#whoami").textContent = `${me.user} · ${me.role.toUpperCase()}`;
+  $("#whoname").textContent = me.user; $("#whorole").textContent = me.role; $("#avatar").textContent = me.user.slice(0, 1).toUpperCase();
   $$("[data-role]").forEach(b => b.classList.toggle("hidden", !b.dataset.role.split(",").includes(me.role)));
   $$(".admin-only").forEach(b => b.classList.toggle("hidden", me.role !== "admin"));
   $$(".analyst-only").forEach(b => b.classList.toggle("hidden", me.role === "lecteur"));
@@ -66,15 +74,46 @@ function showApp() {
 }
 function go(v) {
   $$("#nav button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  const cur = $(`#nav button[data-v="${v}"] span`); if (cur) $("#pagetitle").textContent = cur.textContent;
   $$(".view").forEach(s => s.classList.toggle("hidden", s.id !== "v-" + v));
   if (v === "dash") loadDash(); if (v === "config") { loadConfig(); if (me.role === "admin") loadAlerts(); } if (v === "audit") loadAudit(); if (v === "refs") loadRefs(); if (v === "reports") loadReports(); if (v === "users") loadUsers(); if (v === "search") { fillRegions(); }
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
+const KI = {
+  posts: '<path d="M4 19V5M4 19h16M8 15l3-4 3 2 4-6"/>', nar: '<circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="9" r="2.5"/><circle cx="10" cy="17" r="2.5"/><path d="m9 8.5 6 .5M8.5 9.5l1 5M15.5 11l-4 4.5"/>',
+  alert: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', high: '<path d="M12 3 2.5 20h19z"/><path d="M12 10v4M12 17h0"/>', src: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>' };
+const TILES = [["Extrême-Nord", 3, 1], ["Nord", 3, 2], ["Adamaoua", 3, 3], ["Nord-Ouest", 1, 4], ["Ouest", 2, 4], ["Centre", 3, 4], ["Est", 4, 4], ["Sud-Ouest", 1, 5], ["Littoral", 2, 5], ["Sud", 3, 5]];
+function regionMap(list) {
+  const m = Object.fromEntries(list.map(r => [r.region, r.n])), max = Math.max(1, ...Object.values(m));
+  $("#regmap").innerHTML = TILES.map(([name, c, r]) => {
+    const n = m[name] || 0, h = n / max, heat = h > .66 ? "var(--red)" : h > .33 ? "var(--violet)" : "var(--blue)";
+    return `<div class="tile ${n ? "" : "zero"}" style="grid-column:${c};grid-row:${r};--h:${h.toFixed(2)};--heat:${heat}" title="${esc(name)} : ${n}"><b>${n}</b>${esc(name)}</div>`;
+  }).join("");
+}
+function activity(a) {
+  const W = Math.max(360, $("#activity").clientWidth || 640), H = 290, L = 30, B = 24, T0 = 12, max = Math.max(4, ...a), t = T();
+  const x = i => L + i * (W - L - 8) / (a.length - 1), y = v => T0 + (H - B - T0) * (1 - v / max);
+  const pts = a.map((v, i) => [x(i), y(v)]);
+  let d = `M${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length; i++) { const [px, py] = pts[i - 1], [cx, cy] = pts[i], mx = (px + cx) / 2; d += ` C${mx} ${py} ${mx} ${cy} ${cx} ${cy}`; }
+  const area = `${d} L${pts[pts.length - 1][0]} ${H - B} L${pts[0][0]} ${H - B}Z`;
+  const pk = a.indexOf(Math.max(...a)), lastP = pts[pts.length - 1];
+  const grid = [0, .5, 1].map(f => { const yy = T0 + (H - B - T0) * (1 - f); return `<line class="grid" x1="${L}" x2="${W - 8}" y1="${yy}" y2="${yy}"/><text class="axis" x="${L - 6}" y="${yy + 4}" text-anchor="end">${Math.round(max * f)}</text>`; }).join("");
+  $("#actmax").textContent = Math.max(...a) ? `${t.peak} : ${Math.max(...a)}/h` : "";
+  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b8bff" stop-opacity=".55"/><stop offset="1" stop-color="#3b8bff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="al" x1="0" x2="1"><stop offset="0" stop-color="#3b8bff"/><stop offset=".6" stop-color="#2de2e6"/><stop offset="1" stop-color="#9b7bff"/></linearGradient></defs>
+    ${grid}<path d="${area}" fill="url(#ag)"/><path d="${d}" fill="none" stroke="url(#al)" stroke-width="2.6" stroke-linecap="round"/>
+    ${Math.max(...a) ? `<circle cx="${x(pk)}" cy="${y(a[pk])}" r="4" fill="#ffb020"/>` : ""}<circle cx="${lastP[0]}" cy="${lastP[1]}" r="4.5" fill="#2de2e6" stroke="#04101f" stroke-width="2"/>
+    <text class="axis" x="${L}" y="${H - 6}">−24 h</text><text class="axis" x="${(W + L) / 2}" y="${H - 6}" text-anchor="middle">−12 h</text><text class="axis" x="${W - 8}" y="${H - 6}" text-anchor="end">${t.now}</text></svg>`;
+}
 async function loadDash(quiet) {
   const d = await api("/api/overview"), t = T(), k = d.kpi;
-  const kp = (key, v, cls = "") => `<div class="kpi ${cls}"><div class="k">${t[key]}</div><div class="v">${v}</div></div>`;
-  $("#kpis").innerHTML = kp("k_posts", k.posts24) + kp("k_nar", k.narratives) + kp("k_alert", k.alerts, k.alerts ? "alert" : "") + kp("k_high", k.high, k.high ? "alert" : "") + kp("k_src", k.sources);
+  const kp = (key, ico, color, v, hint, hot) => `<div class="kpi c-${color} ${hot ? "hot" : ""}"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${KI[ico]}</svg></div><div class="k">${t[key]}</div><div class="v">${v}</div><div class="d">${hint}</div></div>`;
+  const delta = k.prev24 ? `${k.posts24 >= k.prev24 ? "+" : ""}${Math.round((k.posts24 - k.prev24) * 100 / k.prev24)} % ${t.vsprev}` : t.h_posts;
+  $("#kpis").innerHTML = kp("k_posts", "posts", "blue", k.posts24, delta) + kp("k_nar", "nar", "cyan", k.narratives, t.h_nar)
+    + kp("k_alert", "alert", "violet", k.alerts, t.h_alert, k.alerts > 0) + kp("k_high", "high", "red", k.high, t.h_high, k.high > 0) + kp("k_src", "src", "green", k.sources, t.h_src);
+  activity(d.hourly || Array(24).fill(0)); regionMap(d.regions || []);
   $("#refreshed").textContent = k.last_collect ? `${t.last} : ${ago(k.last_collect)}` : "";
   const L = $("#list");
   if (!d.narratives.length) { L.innerHTML = `<div class="empty">${t.nonew}</div>`; return; }
@@ -97,17 +136,17 @@ async function loadDetail(id) {
       ${n.qualified_by ? `<span class="chip">${t.by} ${esc(n.qualified_by)}</span>` : ""}
       ${n.refutation_url ? `<a class="chip" href="${safeUrl(n.refutation_url)}" target="_blank" rel="noopener noreferrer">${t.refutation} ↗</a>` : ""}</div>
     ${n.note ? `<div class="note">${esc(n.note)}</div>` : ""}
-    ${d.suggestions && d.suggestions.length ? `<div class="ptitle"><span>${t.sugg}</span></div>` + d.suggestions.map(r => `<div class="post"><b>${esc(r.title)}</b> <small>${Math.round(r.similarity * 100)} %</small>
+    ${d.suggestions && d.suggestions.length ? `<div class="ptitle sub"><span>${t.sugg}</span></div>` + d.suggestions.map(r => `<div class="post"><b>${esc(r.title)}</b> <span class="chip">${Math.round(r.similarity * 100)} %</span>
       ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">↗</a>` : ""}${r.body ? `<small>${esc(r.body.slice(0, 220))}</small>` : ""}</div>`).join("") : ""}
-    <div class="ptitle"><span>${t.hourly}</span></div>
+    <div class="ptitle sub"><span>${t.hourly}</span></div>
     <div class="bars">${d.hourly.map(v => `<i style="height:${Math.max(4, v / max * 100)}%" title="${v}"></i>`).join("")}</div>
-    ${d.regions.length ? `<div class="ptitle"><span>${t.regions}</span></div><div class="row">${d.regions.map(r => `<span class="chip">${esc(r.region)} · ${r.n}</span>`).join("")}</div>` : ""}
-    ${canQ ? `<div class="qual"><div class="ptitle"><span>${t.qualify}</span></div>
+    ${d.regions.length ? `<div class="ptitle sub"><span>${t.regions}</span></div><div class="row">${d.regions.map(r => `<span class="chip">${esc(r.region)} · ${r.n}</span>`).join("")}</div>` : ""}
+    ${canQ ? `<div class="qual"><div class="ptitle sub"><span>${t.qualify}</span></div>
       <div class="opts">${["vrai", "faux", "trompeur", "a_verifier"].map(s => `<button class="mini ${n.status === s ? "on" : ""}" data-s="${s}">${t.status[s]}</button>`).join("")}</div>
       <input id="qnote" placeholder="${t.note}" value="${esc(n.note || "")}" maxlength="2000">
       <input id="qlink" placeholder="${t.link}" value="${esc(n.refutation_url || "")}">
       <div class="row"><button class="btn" id="qsave">${t.save}</button><button class="mini" id="qclear">${t.clear}</button><span id="qmsg" class="note"></span></div></div>` : ""}
-    <div class="ptitle"><span>${t.posts} (${d.posts.length})</span></div>
+    <div class="ptitle sub"><span>${t.posts} (${d.posts.length})</span></div>
     ${d.posts.map(p => `<div class="post"><a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>
       <small>${esc(p.source)} · ${esc(p.platform)}${p.region ? " · " + esc(p.region) : ""} · ${ago(p.published)}</small></div>`).join("")}`;
   if (canQ) {

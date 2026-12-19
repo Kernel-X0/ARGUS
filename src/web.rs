@@ -160,8 +160,22 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap) -> Res {
     let last: Option<i64> = c.query_row("SELECT MAX(fetched) FROM posts", [], |r| r.get(0)).ok().flatten();
     let alerts = list.iter().filter(|n| n["propagating"] == true).count();
     let high = list.iter().filter(|n| n["risk"] == "élevé").count();
+    let prev24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1 AND published<?2", params![now - 172800, now - 86400], |r| r.get(0)).unwrap_or(0);
+    let mut hourly = vec![0i64; 24];
+    if let Ok(mut st) = c.prepare("SELECT (?1-published)/3600, COUNT(*) FROM posts WHERE published>=?1-86400 GROUP BY 1") {
+        for (b, n) in st.query_map(params![now], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).into_iter().flatten().flatten() {
+            if (0..24).contains(&b) {
+                hourly[23 - b as usize] = n;
+            }
+        }
+    }
+    let regions: Vec<Value> = c
+        .prepare("SELECT region, COUNT(*) FROM posts WHERE region IS NOT NULL AND published>=?1 GROUP BY region")
+        .and_then(|mut st| st.query_map(params![now - 7 * 86400], |r| Ok(json!({ "region": r.get::<_, String>(0)?, "n": r.get::<_, i64>(1)? }))).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
     Ok(Json(json!({
-        "kpi": { "posts24": posts24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
+        "kpi": { "posts24": posts24, "prev24": prev24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
+        "hourly": hourly, "regions": regions,
         "narratives": list,
     })))
 }
