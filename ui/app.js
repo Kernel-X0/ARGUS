@@ -28,9 +28,9 @@ const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_
 const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS").replace(/\bqr\b/g, "QR"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
-Object.assign(I18N.fr, { act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
+Object.assign(I18N.fr, { g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
   h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "en propagation", h_high: "à risque élevé", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs période précédente" });
-Object.assign(I18N.en, { act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
+Object.assign(I18N.en, { g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
   h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "spreading", h_high: "high risk", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous period" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
@@ -80,6 +80,11 @@ function go(v) {
 }
 function fillRegions() { const s = $("#sreg"); if (s.options.length < 2) REGIONS.forEach(r => s.add(new Option(r, r))); }
 
+function toast(msg, kind = "ok") {
+  let box = $("#toasts"); if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
+  const t = document.createElement("div"); t.className = "toast " + kind; t.textContent = msg; box.appendChild(t);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 300); }, kind === "err" ? 6000 : 3200);
+}
 let LAST = {};
 function countUp(el) {
   const target = +el.textContent; if (!target || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -153,6 +158,7 @@ function headline(d) {
   $("#subline").textContent = k.posts24 ? `${k.posts24} ${t.postsw} ${t.from} ${k.sources} ${t.srcs} ${span}.${top ? ` ${t.topreg} : ${top.region}.` : ""}` : t.nodata2;
 }
 async function loadDash(quiet) {
+  if (!quiet && !$("#list").children.length) $("#list").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
   const d = await api("/api/overview?days=" + days), t = T(), k = d.kpi;
   $$(".range button").forEach(b => b.classList.toggle("on", +b.dataset.days === days));
   const todo = d.narratives.filter(n => !n.status).length;
@@ -162,6 +168,8 @@ async function loadDash(quiet) {
     + fig(k.sources, t.fig_src, "") + fig(todo, t.fig_todo, k.high ? `${k.high} ${t.h_high}` : "", todo && k.high ? "warn" : "");
   LAST = Object.fromEntries(d.narratives.map(n => [n.id, n]));
   const hot = new Set(d.narratives.filter(n => n.region && (n.propagating || n.risk === "élevé")).map(n => n.region));
+  const emb = d.grouping === "embeddings";
+  $("#grouping").className = "tech " + (emb ? "on" : "off"); $("#grouping").textContent = emb ? t.g_emb : t.g_lex;
   headline(d); drawMap(d.regions, hot); activity(d);
   $$("#kpis .v").forEach(el => countUp(el));
   $("#refreshed").textContent = k.last_collect ? `${t.last} ${ago(k.last_collect)}` : "";
@@ -196,6 +204,16 @@ async function loadDetail(id) {
     ${n.note ? `<div class="note">${esc(n.note)}</div>` : ""}
     ${d.suggestions && d.suggestions.length ? `<div class="sec">${t.sugg}</div>` + d.suggestions.map(r => `<div class="post"><b>${esc(r.title)}</b> <span class="chip">${Math.round(r.similarity * 100)} %</span>
       ${r.url ? `<a href="${safeUrl(r.url)}" target="_blank" rel="noopener noreferrer">↗</a>` : ""}${r.body ? `<small>${esc(r.body.slice(0, 220))}</small>` : ""}</div>`).join("") : ""}
+    ${(() => {
+      const ps = [...d.posts].reverse(), first = ps[0], last = ps[ps.length - 1];
+      if (!first) return "";
+      const others = new Set(ps.slice(1).map(p => p.source)); others.delete(first.source);
+      const span = Math.max(1, Math.round((last.published - first.published) / 3600));
+      const origin = `<div class="origin"><b>${t.origin}</b> ${esc(first.source)} · ${ago(first.published)}${others.size ? `<br><span>${t.spread} ${others.size} ${others.size > 1 ? t.srcs : t.srcs.replace(/s$/, "")} ${t.within} ${span} h</span>` : ""}</div>`;
+      return `<div class="sec">${t.timeline} (${ps.length})</div>${origin}<div class="tl">` + ps.map((p, i) => `<div class="ev ${i === 0 ? "first" : ""}"><i></i><div><a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>
+        <small>${esc(p.source)} · ${esc(p.platform)}${p.region ? " · " + esc(p.region) : ""} · ${ago(p.published)}</small></div>
+        <div class="evr">${p.sim != null ? `<span class="sim ${p.sim >= 70 ? "hi" : p.sim >= 55 ? "mid" : "lo"}" title="${t.prox}">${p.sim} %</span>` : ""}${canQ && ps.length > 1 ? `<button class="mini det" data-p="${p.id}">${t.detach}</button>` : ""}</div></div>`).join("") + "</div>";
+    })()}
     <div class="sec">${t.hourly}</div>
     <div class="bars">${d.hourly.map(v => `<i style="height:${Math.max(4, v / max * 100)}%" title="${v}"></i>`).join("")}</div><div class="axisrow"><span>−48 h</span><span>−24 h</span><span>${t.now}</span></div>
     ${d.regions.length ? `<div class="sec">${t.regions}</div><div class="row">${d.regions.map(r => `<span class="chip">${esc(r.region)} · ${r.n}</span>`).join("")}</div>` : ""}
@@ -204,14 +222,13 @@ async function loadDetail(id) {
       <input id="qnote" placeholder="${t.note}" value="${esc(n.note || "")}" maxlength="2000">
       <input id="qlink" placeholder="${t.link}" value="${esc(n.refutation_url || "")}">
       <div class="row"><button class="btn" id="qsave">${t.save}</button><button class="mini" id="qclear">${t.clear}</button><span id="qmsg" class="note"></span></div></div>` : ""}
-    <div class="sec">${t.posts} (${d.posts.length})</div>
-    ${d.posts.map(p => `<div class="post"><a href="${safeUrl(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.title)}</a>
-      <small>${esc(p.source)} · ${esc(p.platform)}${p.region ? " · " + esc(p.region) : ""} · ${ago(p.published)}</small></div>`).join("")}`;
+`;
+  $$("#detail .det").forEach(b => b.onclick = async () => { try { await api(`/api/post/${b.dataset.p}/detach`, { method: "POST" }); toast(t.detached); loadDash(true); loadDetail(id); } catch (e) { toast(e.message, "err"); } });
   $("#dclose").onclick = closeDetail; $("#detail").classList.add("open"); $("#scrim").classList.add("on");
   if (canQ) {
     let status = n.status;
     $$(".opts button").forEach(b => b.onclick = () => { status = b.dataset.s; $$(".opts button").forEach(x => x.classList.toggle("on", x === b)); });
-    const save = async s => { try { await api(`/api/narrative/${id}/qualify`, { method: "POST", body: JSON.stringify({ status: s, note: $("#qnote").value, refutation_url: $("#qlink").value }) }); $("#qmsg").textContent = t.saved; loadDash(true); loadDetail(id); } catch (e) { $("#qmsg").textContent = e.message; } };
+    const save = async s => { try { await api(`/api/narrative/${id}/qualify`, { method: "POST", body: JSON.stringify({ status: s, note: $("#qnote").value, refutation_url: $("#qlink").value }) }); toast(t.saved); loadDash(true); loadDetail(id); } catch (e) { $("#qmsg").textContent = e.message; } };
     $("#qsave").onclick = () => save(status); $("#qclear").onclick = () => save("");
   }
 }
@@ -241,9 +258,9 @@ async function loadUsers() {
   $("#ulist").innerHTML = d.users.map(u => `<div class="item"><span>${esc(u.name)} <small class="note">${esc(u.role)}${u.active ? "" : " · désactivé"}</small></span>
     <span><button class="mini" data-r="${u.id}">${t.reset}</button> <button class="mini" data-a="${u.id}" data-on="${u.active ? 0 : 1}">${u.active ? t.off : t.on}</button></span></div>`).join("");
   $$("#ulist [data-r]").forEach(b => b.onclick = async () => showEnrol(await api(`/api/users/${b.dataset.r}/reset2fa`, { method: "POST" })));
-  $$("#ulist [data-a]").forEach(b => b.onclick = async () => { try { await api(`/api/users/${b.dataset.a}/active`, { method: "POST", body: JSON.stringify({ active: b.dataset.on === "1" }) }); loadUsers(); } catch (e) { alert(e.message); } });
+  $$("#ulist [data-a]").forEach(b => b.onclick = async () => { try { await api(`/api/users/${b.dataset.a}/active`, { method: "POST", body: JSON.stringify({ active: b.dataset.on === "1" }) }); loadUsers(); } catch (e) { toast(e.message, "err"); } });
 }
-$("#uform").onsubmit = async e => { e.preventDefault(); try { showEnrol(await api("/api/users", { method: "POST", body: JSON.stringify({ name: $("#un").value, role: $("#ur").value }) })); $("#un").value = ""; loadUsers(); } catch (er) { alert(er.message); } };
+$("#uform").onsubmit = async e => { e.preventDefault(); try { showEnrol(await api("/api/users", { method: "POST", body: JSON.stringify({ name: $("#un").value, role: $("#ur").value }) })); $("#un").value = ""; loadUsers(); } catch (er) { toast(er.message, "err"); } };
 async function loadAlerts() {
   const d = await api("/api/alerts"), t = T();
   $("#achan").textContent = `SMTP ${d.smtp ? "●" : "○"} · SMS ${d.sms ? "●" : "○"}`;
@@ -251,9 +268,9 @@ async function loadAlerts() {
     <span><button class="mini" data-t="${r.id}">${t.test}</button> <button data-d="${r.id}">✕</button></span></div>`).join("") : `<div class="note">—</div>`;
   $("#alog").innerHTML = d.recent.length ? `<div class="ptitle"><span>${t.sent}</span></div>` + d.recent.map(a => `<div class="item"><span>${esc(a.label)}</span><span class="note">${new Date(a.ts * 1000).toLocaleString(lang)}</span></div>`).join("") : "";
   $$("#rlist [data-d]").forEach(b => b.onclick = async () => { await api("/api/recipients/" + b.dataset.d, { method: "DELETE" }); loadAlerts(); });
-  $$("#rlist [data-t]").forEach(b => b.onclick = async () => { try { await api(`/api/recipients/${b.dataset.t}/test`, { method: "POST" }); b.textContent = "✓"; } catch (e) { alert(e.message); } });
+  $$("#rlist [data-t]").forEach(b => b.onclick = async () => { try { await api(`/api/recipients/${b.dataset.t}/test`, { method: "POST" }); b.textContent = "✓"; } catch (e) { toast(e.message, "err"); } });
 }
-$("#rform").onsubmit = async e => { e.preventDefault(); try { await api("/api/recipients", { method: "POST", body: JSON.stringify({ kind: $("#rk").value, address: $("#ra").value, min_level: $("#rl").value }) }); $("#ra").value = ""; loadAlerts(); } catch (er) { alert(er.message); } };
+$("#rform").onsubmit = async e => { e.preventDefault(); try { await api("/api/recipients", { method: "POST", body: JSON.stringify({ kind: $("#rk").value, address: $("#ra").value, min_level: $("#rl").value }) }); $("#ra").value = ""; loadAlerts(); } catch (er) { toast(er.message, "err"); } };
 async function loadRefs(e) {
   e && e.preventDefault();
   const d = await api("/api/refutations?q=" + encodeURIComponent($("#rsq").value)), t = T();
@@ -263,7 +280,7 @@ async function loadRefs(e) {
   $$("#rflist [data-x]").forEach(b => b.onclick = async () => { await api("/api/refutations/" + b.dataset.x, { method: "DELETE" }); loadRefs(); });
 }
 $("#rsform").onsubmit = loadRefs;
-$("#rfform").onsubmit = async e => { e.preventDefault(); try { await api("/api/refutations", { method: "POST", body: JSON.stringify({ title: $("#rft").value, body: $("#rfb").value, url: $("#rfu").value }) }); $("#rfform").reset(); loadRefs(); } catch (er) { alert(er.message); } };
+$("#rfform").onsubmit = async e => { e.preventDefault(); try { await api("/api/refutations", { method: "POST", body: JSON.stringify({ title: $("#rft").value, body: $("#rfb").value, url: $("#rfu").value }) }); $("#rfform").reset(); loadRefs(); } catch (er) { toast(er.message, "err"); } };
 async function loadReports() {
   const d = await api("/api/reports"), t = T();
   $("#replist").innerHTML = d.reports.length ? d.reports.map(n => `<div class="item"><a href="/api/reports/${encodeURIComponent(n)}">${esc(n)}</a></div>`).join("") : `<div class="note">${t.norep}</div>`;
@@ -289,3 +306,6 @@ setInterval(() => $("#clock").textContent = new Date().toISOString().slice(11, 1
 
 applyLang();
 api("/api/me").then(u => { me = u; showApp(); }).catch(() => showLogin());
+
+$("#quick").onkeydown = e => { if (e.key === "Enter" && e.target.value.trim()) { go("search"); $("#sq").value = e.target.value.trim(); runSearch(); e.target.blur(); } };
+document.addEventListener("keydown", e => { if (e.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && me) { e.preventDefault(); $("#quick").focus(); } });

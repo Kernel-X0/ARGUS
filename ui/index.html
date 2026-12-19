@@ -36,7 +36,7 @@
       <button data-v="users" data-role="admin"><span data-i="n_users">Comptes</span></button>
       <button data-v="audit" data-role="admin"><span data-i="n_audit">Journal</span></button>
     </nav>
-    <div class="bar-right"><span class="pill" id="refreshed"></span><span class="clock" id="clock"></span><span class="who"><b id="whoname"></b><small id="whorole"></small></span>
+    <div class="bar-right"><input id="quick" class="quick" placeholder="Rechercher…  ( / )" aria-label="Recherche rapide"><span class="pill" id="refreshed"></span><span class="clock" id="clock"></span><span class="who"><b id="whoname"></b><small id="whorole"></small></span>
       <button id="lang" class="chipbtn">EN</button><button id="logout" class="chipbtn" data-i="out">Sortir</button></div>
   </header>
 
@@ -46,7 +46,7 @@
         <div class="kicker" id="dateline"></div>
         <h1 id="headline"></h1>
         <p class="sub" id="subline"></p>
-        <div class="range" role="group"><button data-days="1" id="w1">24 h</button><button data-days="7" id="w7" class="on">7 jours</button></div>
+        <div class="rangebar"><div class="range" role="group"><button data-days="1" id="w1">24 h</button><button data-days="7" id="w7" class="on">7 jours</button></div><span id="grouping" class="tech"></span></div>
         <div class="figures" id="kpis"></div>
         <section class="activity"><h3 data-i="act">Activité</h3><div id="activity"></div></section>
         <section class="stories"><h3 data-i="stories">Récits à traiter</h3><div id="list" class="list"></div></section>

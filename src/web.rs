@@ -190,7 +190,7 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
         .unwrap_or_default();
     Ok(Json(json!({
         "kpi": { "posts24": posts24, "prev24": prev24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
-        "hourly": hourly, "daily": daily, "regions": regions, "days": days,
+        "grouping": if crate::embed::get().is_some() { "embeddings" } else { "lexical" }, "hourly": hourly, "daily": daily, "regions": regions, "days": days,
         "narratives": list,
     })))
 }
@@ -207,11 +207,13 @@ async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i
         .ok()
         .flatten()
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "récit introuvable"))?;
-    let mut st = c.prepare("SELECT title,url,source,platform,region,published FROM posts WHERE narrative_id=?1 ORDER BY published DESC LIMIT 100").unwrap();
+    let centre0: Option<Vec<f32>> = c.query_row("SELECT emb FROM narratives WHERE id=?1", params![id], |r| r.get::<_, Option<Vec<u8>>>(0)).ok().flatten().and_then(|b| crate::embed::from_blob(&b));
+    let mut st = c.prepare("SELECT title,url,source,platform,region,published,id,emb FROM posts WHERE narrative_id=?1 ORDER BY published DESC LIMIT 100").unwrap();
     let posts: Vec<Value> = st
         .query_map(params![id], |r| {
+            let sim = r.get::<_, Option<Vec<u8>>>(7)?.and_then(|b| crate::embed::from_blob(&b)).zip(centre0.as_ref()).map(|(e, c)| (crate::embed::cos(&e, c) * 100.0).round() as i64);
             Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?,
-                       "platform": r.get::<_, String>(3)?, "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)? }))
+                       "platform": r.get::<_, String>(3)?, "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "id": r.get::<_, i64>(6)?, "sim": sim }))
         })
         .unwrap()
         .flatten()
@@ -666,6 +668,40 @@ async fn report_file(State(app): State<Ctx>, h: HeaderMap, Path(name): Path<Stri
     Ok(pdf_response(&name, bytes))
 }
 
+/// The analyst disagrees with the grouping: the post leaves its narrative and starts its own.
+/// It stays there: grouping only ever places posts that have no narrative yet.
+async fn detach_post(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin", "analyste"])?;
+    let c = app.db.lock().unwrap();
+    let (title, summary, published, from, emb): (String, String, i64, Option<i64>, Option<Vec<u8>>) = c
+        .query_row("SELECT title,summary,published,narrative_id,emb FROM posts WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .map_err(|_| err(StatusCode::NOT_FOUND, "publication introuvable"))?;
+    let Some(from) = from else { return Err(err(StatusCode::BAD_REQUEST, "cette publication n'appartient à aucun récit")) };
+    let n_posts: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE narrative_id=?1", params![from], |r| r.get(0)).unwrap_or(0);
+    if n_posts < 2 {
+        return Err(err(StatusCode::BAD_REQUEST, "c'est la seule publication de ce récit"));
+    }
+    let vec = serde_json::to_string(&crate::nlp::vector(&title, &summary, &Default::default())).unwrap_or_else(|_| "{}".into());
+    c.execute("INSERT INTO narratives(label,vec,emb,emb_n,created,updated) VALUES (?1,?2,?3,?4,?5,?5)", params![title, vec, emb, emb.is_some() as i64, published])
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "détachement impossible"))?;
+    let nid = c.last_insert_rowid();
+    let _ = c.execute("UPDATE posts SET narrative_id=?1 WHERE id=?2", params![nid, id]);
+    // The centre of the narrative it left is recomputed from the posts that stay.
+    let rest: Vec<Vec<f32>> = c
+        .prepare("SELECT emb FROM posts WHERE narrative_id=?1 AND emb IS NOT NULL")
+        .and_then(|mut st| st.query_map(params![from], |r| r.get::<_, Vec<u8>>(0)).map(|r| r.flatten().filter_map(|b| crate::embed::from_blob(&b)).collect()))
+        .unwrap_or_default();
+    if let Some(first) = rest.first() {
+        let mut centre = first.clone();
+        for (i, v) in rest.iter().enumerate().skip(1) {
+            centre = crate::embed::fold(&centre, i as i64, v);
+        }
+        let _ = c.execute("UPDATE narratives SET emb=?1, emb_n=?2 WHERE id=?3", params![crate::embed::to_blob(&centre), rest.len() as i64, from]);
+    }
+    db::audit(&c, &u.name, "publication détachée", &format!("publication {id} : récit {from} → {nid}"));
+    Ok(Json(json!({ "narrative_id": nid })))
+}
+
 async fn audit_log(State(app): State<Ctx>, h: HeaderMap) -> Res {
     let _ = need(&app, &h, &["admin"])?;
     let c = app.db.lock().unwrap();
@@ -721,6 +757,7 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/sources", post(add_source))
         .route("/api/sources/:id", delete(del_source))
         .route("/api/audit", get(audit_log))
+        .route("/api/post/:id/detach", post(detach_post))
         .route("/api/refutations", get(list_refutations).post(add_refutation))
         .route("/api/refutations/:id", delete(del_refutation))
         .route("/api/report.pdf", get(report_now))
