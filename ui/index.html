@@ -52,7 +52,7 @@
       <form id="sform" class="filters">
         <input id="sq" data-ph="kw" placeholder="mot-clé">
         <input id="sfrom" type="date"><input id="sto" type="date">
-        <select id="splat"><option value="" data-i="allplat">Toutes plateformes</option><option>presse</option><option>rss</option></select>
+        <select id="splat"><option value="" data-i="allplat">Toutes plateformes</option><option>presse</option><option>rss</option><option>youtube</option><option>telegram</option></select>
         <select id="sreg"><option value="" data-i="allreg">Toutes régions</option></select>
         <button class="btn" data-i="go">LANCER</button>
       </form>
@@ -66,7 +66,7 @@
         <form id="kwform" class="inline admin-only"><input id="kwnew" placeholder="ex. armée camerounaise"><button class="btn" data-i="add">AJOUTER</button></form></div>
       <div class="panel"><div class="ptitle" data-i="srctitle">FLUX RSS SUPPLÉMENTAIRES</div><div id="srcs"></div>
         <form id="srcform" class="inline admin-only"><input id="srcname" placeholder="nom"><input id="srcurl" placeholder="https://…/rss"><button class="btn" data-i="add">AJOUTER</button></form>
-        <div class="note" data-i="srcnote">Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont toujours interrogés pour chaque mot-clé.</div>
+        <div class="note" id="conn"></div><div class="note" data-i="srcnote">Sources officielles uniquement : API et flux publics. Google Actualités et GDELT sont toujours interrogés pour chaque mot-clé.</div>
         <button id="collectnow" class="btn admin-only" data-i="collect">COLLECTER MAINTENANT</button><div id="cres" class="note"></div></div>
     </div>
   </section>

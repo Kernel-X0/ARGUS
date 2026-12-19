@@ -302,7 +302,8 @@ async fn list_keywords(State(app): State<Ctx>, h: HeaderMap) -> Res {
         .unwrap()
         .flatten()
         .collect();
-    Ok(Json(json!({ "keywords": k, "sources": s })))
+    let (yt, tg) = collect::connectors_enabled();
+    Ok(Json(json!({ "keywords": k, "sources": s, "connectors": { "youtube": yt, "telegram": tg } })))
 }
 
 #[derive(Deserialize)]
@@ -375,7 +376,7 @@ async fn collect_now(State(app): State<Ctx>, h: HeaderMap) -> Res {
         db::audit(&c, &u.name, "collecte manuelle", "");
     }
     let rep = collect::run_cycle(&app.db, &app.http).await;
-    Ok(Json(json!({ "fetched": rep.fetched, "added": rep.added, "grouped": rep.grouped, "errors": rep.errors })))
+    Ok(Json(json!({ "fetched": rep.fetched, "added": rep.added, "filtered": rep.filtered, "grouped": rep.grouped, "errors": rep.errors })))
 }
 
 fn asset(body: &'static str, mime: &'static str) -> Response {

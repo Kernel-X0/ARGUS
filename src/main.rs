@@ -16,7 +16,7 @@ const HELP: &str = "ARGUS — veille des récits et rumeurs publics
 
   argus adduser <nom> <admin|analyste|lecteur>   crée un compte (mot de passe : variable ARGUS_PASSWORD ou entrée standard)
   argus serve [--addr 127.0.0.1:8080] [--db argus.db] [--every 15] [--secure-cookie]
-  argus collect [--db argus.db]                  un cycle de collecte puis arrêt
+  argus collect [--db argus.db] [--show-rejected]  un cycle de collecte puis arrêt (--show-rejected : titres écartés)
 
 Le premier compte doit être créé en ligne de commande ; la double authentification (TOTP) est obligatoire.";
 
@@ -57,7 +57,12 @@ async fn main() -> anyhow::Result<()> {
             let conn = db::open(&dbpath)?;
             let app = web::App::new(conn, false);
             let r = collect::run_cycle(&app.db, &app.http).await;
-            println!("{} lues, {} nouvelles, {} regroupées", r.fetched, r.added, r.grouped);
+            println!("{} lues, {} nouvelles, {} hors sujet écartées, {} regroupées", r.fetched, r.added, r.filtered, r.grouped);
+            if args.iter().any(|a| a == "--show-rejected") {
+                for t in &r.rejected {
+                    println!("  ✕ {t}");
+                }
+            }
             for e in r.errors {
                 println!("  ! {e}");
             }

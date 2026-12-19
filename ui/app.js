@@ -13,7 +13,7 @@ const I18N = {
     risk: { "élevé": "ÉLEVÉ", moyen: "MOYEN", faible: "FAIBLE" }, prop: "PROPAGATION", pub24: "publications/24 h", lasth: "dernière heure", srcs: "sources", base: "moy. 6 h préc.",
     status: { vrai: "VRAI", faux: "FAUX", trompeur: "TROMPEUR", a_verifier: "À VÉRIFIER" }, unq: "NON QUALIFIÉ", qualify: "QUALIFICATION", note: "Note de l'analyste", link: "Lien du communiqué officiel (démenti)",
     save: "ENREGISTRER", clear: "EFFACER", saved: "Enregistré", regions: "Régions citées", posts: "Publications", hourly: "Publications par heure (48 h)", noresults: "Aucun résultat", nonew: "Aucune donnée : lancez une collecte (onglet Sources).",
-    collecting: "Collecte en cours…", ago: "il y a", min: "min", h: "h", d: "j", by: "par", refutation: "Communiqué officiel" },
+    nokey: "clé absente", collecting: "Collecte en cours…", ago: "il y a", min: "min", h: "h", d: "j", by: "par", refutation: "Communiqué officiel" },
   en: { tagline: "PUBLIC NARRATIVE MONITORING", user: "USER ID", pass: "PASSWORD", code: "6-DIGIT CODE", enter: "ENTER", sub: "WATCH // PUBLIC NARRATIVES",
     n_dash: "DASHBOARD", n_search: "SEARCH", n_config: "SOURCES", n_audit: "AUDIT LOG", out: "LOG OUT", stories: "TODAY'S NARRATIVES", pick: "Select a narrative.",
     allplat: "All platforms", allreg: "All regions", go: "RUN", kwtitle: "TRACKED KEYWORDS", srctitle: "EXTRA RSS FEEDS", add: "ADD",
@@ -22,7 +22,7 @@ const I18N = {
     risk: { "élevé": "HIGH", moyen: "MEDIUM", faible: "LOW" }, prop: "SPREADING", pub24: "posts/24 h", lasth: "last hour", srcs: "sources", base: "avg. prev. 6 h",
     status: { vrai: "TRUE", faux: "FALSE", trompeur: "MISLEADING", a_verifier: "TO CHECK" }, unq: "UNQUALIFIED", qualify: "QUALIFICATION", note: "Analyst note", link: "Official statement link (rebuttal)",
     save: "SAVE", clear: "CLEAR", saved: "Saved", regions: "Regions mentioned", posts: "Posts", hourly: "Posts per hour (48 h)", noresults: "No result", nonew: "No data: run a collection (Sources tab).",
-    collecting: "Collecting…", ago: "", min: "min ago", h: "h ago", d: "d ago", by: "by", refutation: "Official statement" },
+    nokey: "no key", collecting: "Collecting…", ago: "", min: "min ago", h: "h ago", d: "d ago", by: "by", refutation: "Official statement" },
 };
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
@@ -124,6 +124,7 @@ async function loadConfig() {
   const d = await api("/api/config"), adm = me.role === "admin";
   $("#kws").innerHTML = d.keywords.map(k => `<div class="item"><span>${esc(k.term)}</span>${adm ? `<button data-k="${k.id}">✕</button>` : ""}</div>`).join("");
   $("#srcs").innerHTML = d.sources.length ? d.sources.map(s => `<div class="item"><span>${esc(s.name)}<br><small class="note">${esc(s.url)}</small></span>${adm ? `<button data-s="${s.id}">✕</button>` : ""}</div>`).join("") : `<div class="note">—</div>`;
+  $("#conn").textContent = `YouTube : ${d.connectors.youtube ? "●" : "○ " + T().nokey} · Telegram : ${d.connectors.telegram ? "●" : "○ " + T().nokey}`;
   $$("#kws button").forEach(b => b.onclick = async () => { await api("/api/keywords/" + b.dataset.k, { method: "DELETE" }); loadConfig(); });
   $$("#srcs button").forEach(b => b.onclick = async () => { await api("/api/sources/" + b.dataset.s, { method: "DELETE" }); loadConfig(); });
 }
@@ -143,7 +144,7 @@ $$("#nav button").forEach(b => b.onclick = () => go(b.dataset.v));
 $("#sform").onsubmit = runSearch;
 $("#kwform").onsubmit = async e => { e.preventDefault(); await api("/api/keywords", { method: "POST", body: JSON.stringify({ term: $("#kwnew").value }) }); $("#kwnew").value = ""; loadConfig(); };
 $("#srcform").onsubmit = async e => { e.preventDefault(); try { await api("/api/sources", { method: "POST", body: JSON.stringify({ name: $("#srcname").value, url: $("#srcurl").value }) }); $("#srcname").value = $("#srcurl").value = ""; loadConfig(); } catch (er) { $("#cres").textContent = er.message; } };
-$("#collectnow").onclick = async () => { $("#cres").textContent = T().collecting; try { const r = await api("/api/collect", { method: "POST" }); $("#cres").textContent = `${r.fetched} → ${r.added} +, ${r.grouped} ⇢ ${r.errors.length ? " · " + r.errors.join(" | ") : ""}`; } catch (er) { $("#cres").textContent = er.message; } };
+$("#collectnow").onclick = async () => { $("#cres").textContent = T().collecting; try { const r = await api("/api/collect", { method: "POST" }); $("#cres").textContent = `${r.fetched} / +${r.added} / ${r.filtered} ✕ / ${r.grouped} ⇢ ${r.errors.length ? " · " + r.errors.join(" | ") : ""}`; } catch (er) { $("#cres").textContent = er.message; } };
 setInterval(() => $("#clock").textContent = new Date().toISOString().slice(11, 19) + " UTC", 1000);
 
 applyLang();

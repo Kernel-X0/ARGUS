@@ -78,12 +78,24 @@ pub fn parse_gdelt(body: &str) -> Vec<NewPost> {
     out
 }
 
-fn store(conn: &Connection, posts: Vec<NewPost>) -> usize {
+/// Returns (stored, rejected as off-topic).
+fn store(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRule], strict: bool) -> (usize, usize) {
+    store_noting(conn, posts, rules, strict, &mut Vec::new())
+}
+
+fn store_noting(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRule], strict: bool, rejected: &mut Vec<String>) -> (usize, usize) {
     let now = db::now();
     let oldest = now - 7 * 86_400;
-    let mut added = 0;
+    let (mut added, mut filtered) = (0, 0);
     for p in posts {
         if p.published < oldest || p.published > now + 3600 {
+            continue;
+        }
+        if !nlp::relevant(rules, &p.title, &p.summary, strict) {
+            filtered += 1;
+            if rejected.len() < 60 {
+                rejected.push(p.title.clone());
+            }
             continue;
         }
         let region = nlp::region(&format!("{} {}", p.title, p.summary));
@@ -93,7 +105,67 @@ fn store(conn: &Connection, posts: Vec<NewPost>) -> usize {
         );
         added += r.unwrap_or(0);
     }
-    added
+    (added, filtered)
+}
+
+/// Accounts on social platforms are kept as a short irreversible tag, not as a name:
+/// enough to count distinct voices, not enough to profile anyone.
+pub fn pseudonym(platform: &str, id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(format!("argus:{platform}:{id}").as_bytes());
+    format!("{platform}:{}", h.iter().take(4).map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+pub fn parse_youtube(body: &str) -> Vec<NewPost> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else { return Vec::new() };
+    let mut out = Vec::new();
+    for it in v["items"].as_array().into_iter().flatten() {
+        let (Some(id), Some(title)) = (it["id"]["videoId"].as_str(), it["snippet"]["title"].as_str()) else { continue };
+        let published = it["snippet"]["publishedAt"]
+            .as_str()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.timestamp())
+            .unwrap_or_else(db::now);
+        let channel = it["snippet"]["channelId"].as_str().unwrap_or("?");
+        out.push(NewPost {
+            url: format!("https://www.youtube.com/watch?v={id}"),
+            title: nlp::strip_html(title),
+            summary: nlp::strip_html(it["snippet"]["description"].as_str().unwrap_or("")).chars().take(600).collect(),
+            source: pseudonym("youtube", channel),
+            platform: "youtube",
+            published,
+        });
+    }
+    out
+}
+
+/// Channel posts from the Telegram Bot API. Only channels with a public username are kept;
+/// a post from a private channel is dropped without being read further.
+pub fn parse_telegram(body: &str) -> (Vec<NewPost>, Option<i64>) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else { return (Vec::new(), None) };
+    let mut out = Vec::new();
+    let mut next = None;
+    for u in v["result"].as_array().into_iter().flatten() {
+        if let Some(id) = u["update_id"].as_i64() {
+            next = Some(id + 1);
+        }
+        let m = &u["channel_post"];
+        let (Some(user), Some(mid)) = (m["chat"]["username"].as_str(), m["message_id"].as_i64()) else { continue };
+        let text = m["text"].as_str().or_else(|| m["caption"].as_str()).unwrap_or("");
+        if text.trim().is_empty() {
+            continue;
+        }
+        let title: String = text.lines().next().unwrap_or("").chars().take(160).collect();
+        out.push(NewPost {
+            url: format!("https://t.me/{user}/{mid}"),
+            title,
+            summary: text.chars().take(600).collect(),
+            source: pseudonym("telegram", &m["chat"]["id"].as_i64().unwrap_or(0).to_string()),
+            platform: "telegram",
+            published: m["date"].as_i64().unwrap_or_else(db::now),
+        });
+    }
+    (out, next)
 }
 
 #[derive(Debug, Default)]
@@ -101,6 +173,8 @@ pub struct Report {
     pub fetched: usize,
     pub added: usize,
     pub grouped: usize,
+    pub filtered: usize,
+    pub rejected: Vec<String>,
     pub errors: Vec<String>,
 }
 
@@ -119,6 +193,7 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
             .unwrap_or_default();
         (k, f)
     };
+    let rules = nlp::rules(&keywords);
     let mut jobs: Vec<(String, String, &'static str, bool)> = Vec::new(); // (label, url, platform, is_gdelt)
     for k in &keywords {
         let q = encode(k);
@@ -149,18 +224,86 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
         if let Some(bytes) = body {
             let posts = if gdelt { parse_gdelt(&String::from_utf8_lossy(&bytes)) } else { parse_feed(&bytes, &label, platform) };
             rep.fetched += posts.len();
-            rep.added += store(&db.lock().unwrap(), posts);
+            let (a, f) = store_noting(&db.lock().unwrap(), posts, &rules, platform == "rss", &mut rep.rejected);
+            rep.added += a;
+            rep.filtered += f;
         }
         if gdelt {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await; // GDELT asks for one request per 5 s
         }
     }
+    connectors(db, http, &keywords, &rules, &mut rep).await;
     let ignore: HashSet<String> = keywords.iter().flat_map(|k| nlp::tokens(k)).collect();
     let c = db.lock().unwrap();
     rep.grouped = narrative::assign_pending(&c, &ignore).unwrap_or(0);
     let _ = db::purge_old(&c);
-    db::audit(&c, "système", "collecte", &format!("{} lues, {} nouvelles, {} regroupées, {} erreurs", rep.fetched, rep.added, rep.grouped, rep.errors.len()));
+    db::audit(&c, "système", "collecte", &format!("{} lues, {} nouvelles, {} hors sujet écartées, {} regroupées, {} erreurs", rep.fetched, rep.added, rep.filtered, rep.grouped, rep.errors.len()));
     rep
+}
+
+/// Connectors that need a key from the client. Without the key they are simply skipped.
+pub fn connectors_enabled() -> (bool, bool) {
+    let set = |k: &str| std::env::var(k).map_or(false, |v| !v.trim().is_empty());
+    (set("YOUTUBE_API_KEY"), set("TELEGRAM_BOT_TOKEN"))
+}
+
+/// YouTube search costs 100 quota units and the free quota is 10 000 a day: at most once an hour.
+const YOUTUBE_EVERY_SECS: i64 = 3600;
+
+async fn connectors(db: &Mutex<Connection>, http: &reqwest::Client, keywords: &[String], rules: &[nlp::KeywordRule], rep: &mut Report) {
+    if let Ok(key) = std::env::var("YOUTUBE_API_KEY") {
+        let due = {
+            let c = db.lock().unwrap();
+            let last = db::meta_get(&c, "yt_last").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+            db::now() - last >= YOUTUBE_EVERY_SECS
+        };
+        if due && !key.trim().is_empty() {
+            db::meta_set(&db.lock().unwrap(), "yt_last", &db::now().to_string());
+            let after = chrono::DateTime::from_timestamp(db::now() - 7 * 86_400, 0).map(|d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string()).unwrap_or_default();
+            for k in keywords {
+                let url = format!(
+                    "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&order=date&maxResults=25&regionCode=CM&publishedAfter={after}&q={}&key={}",
+                    encode(k),
+                    key.trim()
+                );
+                match http.get(&url).send().await {
+                    Ok(r) if r.status().is_success() => {
+                        let posts = parse_youtube(&r.text().await.unwrap_or_default());
+                        rep.fetched += posts.len();
+                        let (a, f) = store(&db.lock().unwrap(), posts, rules, false);
+                        rep.added += a;
+                        rep.filtered += f;
+                    }
+                    Ok(r) if r.status().as_u16() == 403 => {
+                        rep.errors.push("YouTube : quota journalier épuisé ou clé refusée (HTTP 403)".into());
+                        break;
+                    }
+                    Ok(r) => rep.errors.push(format!("YouTube « {k} » : HTTP {}", r.status())),
+                    Err(e) => rep.errors.push(format!("YouTube « {k} » : {}", e.without_url())),
+                }
+            }
+        }
+    }
+    if let Ok(token) = std::env::var("TELEGRAM_BOT_TOKEN") {
+        if !token.trim().is_empty() {
+            let offset = db::meta_get(&db.lock().unwrap(), "tg_offset").unwrap_or_else(|| "0".into());
+            let url = format!("https://api.telegram.org/bot{}/getUpdates?timeout=0&limit=100&offset={offset}&allowed_updates=%5B%22channel_post%22%5D", token.trim());
+            match http.get(&url).send().await {
+                Ok(r) if r.status().is_success() => {
+                    let (posts, next) = parse_telegram(&r.text().await.unwrap_or_default());
+                    rep.fetched += posts.len();
+                    let (a, f) = store(&db.lock().unwrap(), posts, rules, true);
+                    rep.added += a;
+                    rep.filtered += f;
+                    if let Some(n) = next {
+                        db::meta_set(&db.lock().unwrap(), "tg_offset", &n.to_string());
+                    }
+                }
+                Ok(r) => rep.errors.push(format!("Telegram : HTTP {} (jeton invalide, ou un webhook est configuré)", r.status())),
+                Err(e) => rep.errors.push(format!("Telegram : {}", e.without_url())),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -186,6 +329,30 @@ mod tests {
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].source, "a.test");
         assert!(parse_gdelt("<html>rate limited</html>").is_empty());
+    }
+
+    #[test]
+    fn youtube_items_are_pseudonymised() {
+        let j = r#"{"items":[{"id":{"videoId":"abc123"},"snippet":{"publishedAt":"2026-12-19T09:30:00Z","channelId":"UC999","channelTitle":"Une Chaîne","title":"Vidéo &amp; rumeur","description":"desc"}}]}"#;
+        let p = parse_youtube(j);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].url, "https://www.youtube.com/watch?v=abc123");
+        assert!(p[0].source.starts_with("youtube:") && !p[0].source.contains("Chaîne") && !p[0].source.contains("UC999"));
+        assert_eq!(p[0].source, pseudonym("youtube", "UC999"));
+        assert!(parse_youtube("{\"error\":{\"code\":403}}").is_empty());
+    }
+
+    #[test]
+    fn telegram_keeps_public_channels_only() {
+        let j = r#"{"ok":true,"result":[
+          {"update_id":10,"channel_post":{"message_id":7,"date":1797700000,"chat":{"id":-100123,"username":"canal_public","title":"Canal"},"text":"Rumeur sur la caserne\nDétails"}},
+          {"update_id":11,"channel_post":{"message_id":8,"date":1797700100,"chat":{"id":-100456,"title":"Canal privé"},"text":"ne pas lire"}},
+          {"update_id":12,"message":{"text":"message privé au bot"}}]}"#;
+        let (p, next) = parse_telegram(j);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].url, "https://t.me/canal_public/7");
+        assert_eq!(p[0].title, "Rumeur sur la caserne");
+        assert_eq!(next, Some(13));
     }
 
     #[test]

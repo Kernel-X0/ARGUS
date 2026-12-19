@@ -25,6 +25,7 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
             narrative_id INTEGER REFERENCES narratives(id));
          CREATE INDEX IF NOT EXISTS posts_pub ON posts(published);
          CREATE INDEX IF NOT EXISTS posts_nar ON posts(narrative_id);
+         CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
     seed(&conn)?;
@@ -54,4 +55,12 @@ pub fn purge_old(conn: &Connection) -> anyhow::Result<usize> {
         params![cutoff],
     )?;
     Ok(n)
+}
+
+pub fn meta_get(conn: &Connection, k: &str) -> Option<String> {
+    conn.query_row("SELECT v FROM meta WHERE k=?1", params![k], |r| r.get(0)).ok()
+}
+
+pub fn meta_set(conn: &Connection, k: &str, v: &str) {
+    let _ = conn.execute("INSERT INTO meta(k,v) VALUES (?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v", params![k, v]);
 }

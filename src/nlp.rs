@@ -92,6 +92,56 @@ pub fn strip_html(s: &str) -> String {
     out.replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// What a tracked keyword demands of a post. "armée camerounaise" means army news *about Cameroon*:
+/// the topic words must appear and so must a Cameroonian marker (the country, a region or a main town).
+#[derive(Debug, Clone)]
+pub struct KeywordRule {
+    topic: Vec<String>,
+    country: bool,
+}
+
+fn norm_token(t: String) -> String {
+    if t.starts_with("camerou") || t == "camerounai" { "cameroun".into() } else { t }
+}
+
+fn raw_tokens(text: &str) -> Vec<String> {
+    strip_accents(&text.to_lowercase())
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() >= 3)
+        .map(|t| if t.len() > 4 && (t.ends_with('s') || t.ends_with('x')) { t[..t.len() - 1].to_string() } else { t.to_string() })
+        .map(norm_token)
+        .collect()
+}
+
+pub fn rules(keywords: &[String]) -> Vec<KeywordRule> {
+    keywords
+        .iter()
+        .filter_map(|k| {
+            let all = raw_tokens(k);
+            let country = all.iter().any(|t| t == "cameroun");
+            let topic: Vec<String> = all.into_iter().filter(|t| t != "cameroun" && !STOP.contains(&t.as_str())).collect();
+            (!topic.is_empty()).then_some(KeywordRule { topic, country })
+        })
+        .collect()
+}
+
+/// With no rule configured everything passes.
+/// `strict`: a rule must match in full (feeds and channels, which were not searched by keyword).
+/// Otherwise the post came from a keyword search that already matched on the full text, which the
+/// title and snippet do not always repeat: only the Cameroonian marker is checked.
+pub fn relevant(rules: &[KeywordRule], title: &str, summary: &str, strict: bool) -> bool {
+    if rules.is_empty() {
+        return true;
+    }
+    let text = format!("{title} {summary}");
+    let words: HashSet<String> = raw_tokens(&text).into_iter().collect();
+    let cameroon = words.contains("cameroun") || ["cameroon", "anglophone", "ambazonie", "ambazonia"].iter().any(|m| words.contains(*m)) || region(&text).is_some();
+    if !strict {
+        return cameroon || !rules.iter().any(|r| r.country);
+    }
+    rules.iter().any(|r| r.topic.iter().all(|t| words.contains(t)) && (!r.country || cameroon))
+}
+
 const REGIONS: &[(&str, &str)] = &[
     ("extreme-nord", "Extrême-Nord"), ("maroua", "Extrême-Nord"), ("mora", "Extrême-Nord"), ("kousseri", "Extrême-Nord"),
     ("nord-ouest", "Nord-Ouest"), ("bamenda", "Nord-Ouest"), ("kumbo", "Nord-Ouest"),
@@ -99,6 +149,11 @@ const REGIONS: &[(&str, &str)] = &[
     ("garoua", "Nord"), ("adamaoua", "Adamaoua"), ("ngaoundere", "Adamaoua"), ("bertoua", "Est"),
     ("littoral", "Littoral"), ("douala", "Littoral"), ("bafoussam", "Ouest"), ("ebolowa", "Sud"),
     ("yaounde", "Centre"),
+    ("nkongsamba", "Littoral"), ("edea", "Littoral"), ("loum", "Littoral"), ("foumban", "Ouest"), ("dschang", "Ouest"), ("mbouda", "Ouest"),
+    ("bangangte", "Ouest"), ("kribi", "Sud"), ("sangmelima", "Sud"), ("mbalmayo", "Centre"), ("bafia", "Centre"), ("obala", "Centre"),
+    ("yagoua", "Extrême-Nord"), ("guider", "Nord"), ("tibati", "Adamaoua"), ("meiganga", "Adamaoua"),
+    ("batouri", "Est"), ("abong-mbang", "Est"), ("tiko", "Sud-Ouest"), ("mundemba", "Sud-Ouest"), ("wum", "Nord-Ouest"), ("nkambe", "Nord-Ouest"),
+    ("ndop", "Nord-Ouest"), ("batibo", "Nord-Ouest"), ("mbengwi", "Nord-Ouest"), ("bonaberi", "Littoral")
 ];
 
 /// Cameroonian region named in a text, from compound region names and main towns only.
@@ -134,6 +189,24 @@ mod tests {
         assert_eq!(region("Tirs signalés à Bamenda ce matin"), Some("Nord-Ouest"));
         assert_eq!(region("la ville de Buea"), Some("Sud-Ouest"));
         assert_eq!(region("nord et sud"), None);
+    }
+
+    #[test]
+    fn relevance_needs_topic_and_country() {
+        let r = rules(&["armée camerounaise".to_string(), "Mindef Cameroun".to_string(), "forces de défense Cameroun".to_string()]);
+        assert!(relevant(&r, "L'armée camerounaise dément une attaque", "", true));
+        assert!(relevant(&r, "Tirs à Bamenda : l'armée déployée", "", true)); // a Cameroonian town stands for the country
+        assert!(relevant(&r, "Le Mindef publie un communiqué", "au Cameroun", true));
+        assert!(!relevant(&r, "L'armée russe avance près de Pokrovsk", "", true));
+        assert!(!relevant(&r, "Antonio Guterres présente sa vision pour l'humanité", "", true));
+        assert!(relevant(&[], "n'importe quoi", "", true));
+        // Loose mode (keyword search results): the story needs a Cameroonian anchor, not the exact words.
+        assert!(relevant(&r, "Dans l'Extrême-Nord, la peur au bord des routes", "", false));
+        assert!(!relevant(&r, "Antonio Guterres présente sa vision pour l'humanité", "", false));
+        assert!(relevant(&r, "Nkongsamba: 100 nouveaux artilleurs prêts", "", false));
+        assert!(relevant(&r, "Anglophone crisis: army denies video", "", false));
+        // The same text is rejected from an unsearched feed, which must match in full.
+        assert!(!relevant(&r, "Dans l'Extrême-Nord, la peur au bord des routes", "", true));
     }
 
     #[test]
