@@ -75,7 +75,10 @@ for (const [v, label] of [["refs", "démentis"], ["reports", "rapports"], ["conf
   await step("page " + label, async () => { await nav(v); if (!(await ev(visible("#v-" + v)))) throw new Error("page non affichée"); await shot("06-" + v); });
 }
 await step("créer un démenti", async () => { await nav("refs"); const t = "Test navigateur " + Date.now(); await type("#rft", t); await type("#rfb", "Texte de contrôle automatique."); await click("#rfform button"); created = t; if (!(await waitFor(`document.querySelector("#rflist").textContent.includes("Test navigateur")`))) throw new Error("démenti absent de la liste"); });
-await step("nettoyage du démenti de test", async () => { const r = await ev(`fetch("/api/refutations").then(r => r.json())`); for (const x of (Array.isArray(r) ? r : r.items || [])) if (x.title.startsWith("Test navigateur")) await ev(`fetch("/api/refutations/${x.id}", { method: "DELETE" }).then(r => r.status)`); });
+await step("nettoyage du démenti de test", async () => {
+  const left = await ev(`(async () => { const r = await api("/api/refutations"); const l = Array.isArray(r) ? r : (r.items || r.refutations || []); for (const x of l) if (x.title.startsWith("Test navigateur")) await api("/api/refutations/" + x.id, { method: "DELETE" }); return (await api("/api/refutations").then(r => Array.isArray(r) ? r : (r.items || r.refutations || []))).filter(x => x.title.startsWith("Test navigateur")).length; })()`);
+  if (left) throw new Error(left + " démenti(s) de test restent");
+});
 await step("téléchargement du rapport PDF", async () => { const r = await ev(`fetch("/api/report.pdf?days=7").then(async r => [r.status, r.headers.get("content-type"), (await r.arrayBuffer()).byteLength])`); if (r[0] !== 200 || r[1] !== "application/pdf" || r[2] < 1500) throw new Error(JSON.stringify(r)); });
 await step("changement de langue", async () => { await nav("dash"); await click("#lang"); await sleep(400); const t = await ev(`document.querySelector("#nav [data-v=dash]").textContent`); await click("#lang"); await sleep(300); if (!/dashboard/i.test(t)) throw new Error("libellé : " + t); });
 await step("déconnexion", async () => { await click("#logout"); if (!(await waitFor(visible("#loginForm")))) throw new Error("retour à la connexion impossible"); });
