@@ -269,6 +269,19 @@ async fn main() -> anyhow::Result<()> {
             }
             let app = Arc::new(app);
             let bg = app.clone();
+            let pics = app.clone();
+            tokio::spawn(async move {
+                // Pictures: read the pages of articles that came without one, then fingerprint what is new.
+                tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                loop {
+                    let got = images::enrich_pending(&pics.db, &pics.http, 20).await;
+                    let hashed = images::hash_pending(&pics.db, &pics.http, 40).await;
+                    if got + hashed > 0 {
+                        eprintln!("images : {got} trouvées dans les pages d'articles, {hashed} empreintes calculées");
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(90)).await;
+                }
+            });
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
                 // Direct media feeds every 3 minutes; the full cycle (Google News, GDELT, networks) every `every` minutes.
@@ -292,10 +305,6 @@ async fn main() -> anyhow::Result<()> {
                                 Err(e) => eprintln!("sauvegarde impossible : {e}"),
                             }
                         }
-                    }
-                    let hashed = images::hash_pending(&bg.db, &bg.http, 40).await;
-                    if hashed > 0 {
-                        eprintln!("images : {hashed} empreintes calculées");
                     }
                     eprintln!("collecte : {} lues, {} nouvelles, {} regroupées, {} erreurs", r.fetched, r.added, r.grouped, r.errors.len());
                     let daily = {

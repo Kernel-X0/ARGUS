@@ -41,6 +41,122 @@ pub fn sniff(b: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Refuses addresses that point at the machine itself or a private network (a feed can contain anything).
+pub fn public_url(u: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(u).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.trim_matches(|c| c == '[' || c == ']').to_lowercase();
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        let bad = match ip {
+            std::net::IpAddr::V4(v) => v.is_private() || v.is_loopback() || v.is_link_local() || v.is_unspecified() || v.is_broadcast(),
+            std::net::IpAddr::V6(v) => v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80,
+        };
+        if bad {
+            return None;
+        }
+    } else if host == "localhost" || host.ends_with(".local") || host.ends_with(".internal") || host.ends_with(".localhost") || !host.contains('.') {
+        return None;
+    }
+    Some(url)
+}
+
+fn attr(tag: &str, name: &str) -> Option<String> {
+    let low = tag.to_lowercase();
+    let mut from = 0;
+    while let Some(i) = low[from..].find(name) {
+        let at = from + i;
+        let before_ok = at == 0 || low.as_bytes()[at - 1].is_ascii_whitespace();
+        let rest = &tag[at + name.len()..];
+        let rest_t = rest.trim_start();
+        if before_ok && rest_t.starts_with('=') {
+            let v = rest_t[1..].trim_start();
+            let q = v.chars().next()?;
+            if q == '"' || q == '\'' {
+                let end = v[1..].find(q)?;
+                return Some(v[1..1 + end].to_string());
+            }
+            return Some(v.split(|c: char| c.is_whitespace() || c == '>').next()?.to_string());
+        }
+        from = at + name.len();
+    }
+    None
+}
+
+/// The picture an article page declares for sharing (Open Graph or Twitter card), as an absolute address.
+pub fn page_image(html: &str, base: &reqwest::Url) -> Option<String> {
+    let mut best: Option<(u8, String)> = None;
+    let low = html.to_lowercase();
+    let mut pos = 0;
+    while let Some(i) = low[pos..].find("<meta") {
+        let start = pos + i;
+        let end = low[start..].find('>').map_or(low.len(), |e| start + e);
+        let tag = &html[start..end];
+        pos = end.max(start + 5);
+        let key = attr(tag, "property").or_else(|| attr(tag, "name")).unwrap_or_default().to_lowercase();
+        let rank = match key.as_str() {
+            "og:image" | "og:image:url" => 3,
+            "og:image:secure_url" => 2,
+            "twitter:image" | "twitter:image:src" => 1,
+            _ => continue,
+        };
+        if let Some(c) = attr(tag, "content").map(|c| c.replace("&amp;", "&")).filter(|c| !c.trim().is_empty()) {
+            if let Ok(abs) = base.join(c.trim()) {
+                let a = abs.to_string();
+                if !a.ends_with(".svg") && best.as_ref().map_or(true, |b| rank > b.0) {
+                    best = Some((rank, a));
+                }
+            }
+        }
+    }
+    best.map(|b| b.1).filter(|u| u.len() < 700)
+}
+
+/// Reads the pages of articles that came without a picture (a few per round, one request each, never Google redirects).
+pub async fn enrich_pending(db: &Mutex<Connection>, http: &reqwest::Client, limit: usize) -> usize {
+    let todo: Vec<String> = {
+        let c = db.lock().unwrap();
+        c.prepare("SELECT url FROM wire WHERE image='' AND image_tried=0 AND url NOT LIKE '%news.google.com%' AND scope<>'x' ORDER BY published DESC LIMIT ?1")
+            .and_then(|mut st| st.query_map(params![limit as i64], |r| r.get(0)).map(|r| r.flatten().collect()))
+            .unwrap_or_default()
+    };
+    let mut found = 0;
+    for url in todo {
+        let img = match public_url(&url) {
+            Some(base) => fetch_page_image(http, &base).await,
+            None => None,
+        };
+        {
+            let c = db.lock().unwrap();
+            let _ = c.execute("UPDATE wire SET image=?1, image_tried=1 WHERE url=?2", params![img.clone().unwrap_or_default(), url]);
+        }
+        if img.is_some() {
+            found += 1;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    }
+    found
+}
+
+async fn fetch_page_image(http: &reqwest::Client, base: &reqwest::Url) -> Option<String> {
+    let mut resp = http.get(base.clone()).header("accept", "text/html").timeout(std::time::Duration::from_secs(8)).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    // Only the head of the page is needed: stop after 300 KB.
+    let mut buf: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await.ok()? {
+        buf.extend_from_slice(&chunk);
+        if buf.len() > 300_000 || String::from_utf8_lossy(&buf).to_lowercase().contains("</head>") {
+            break;
+        }
+    }
+    let html = String::from_utf8_lossy(&buf).to_string();
+    let img = page_image(&html, resp.url())?;
+    public_url(&img).map(|u| u.to_string())
+}
+
 /// The picture bytes, from the disk cache or downloaded once (4 MB at most).
 pub async fn load(http: &reqwest::Client, url: &str) -> Result<(&'static str, Vec<u8>), String> {
     if let Some(p) = cache_path(url) {
@@ -49,6 +165,9 @@ pub async fn load(http: &reqwest::Client, url: &str) -> Result<(&'static str, Ve
                 return Ok((m, b));
             }
         }
+    }
+    if public_url(url).is_none() {
+        return Err("adresse d'image refusée".into());
     }
     let mut resp = http.get(url).header("accept", "image/*").timeout(std::time::Duration::from_secs(12)).send().await.map_err(|e| e.without_url().to_string())?;
     if !resp.status().is_success() {
@@ -150,6 +269,16 @@ mod tests {
         other.write_to(&mut out, image::ImageFormat::Png).unwrap();
         let b = dhash(&out.into_inner()).unwrap();
         assert!((a ^ b).count_ones() > SAME + 8);
+    }
+
+    #[test]
+    fn page_pictures_and_private_addresses() {
+        let base = reqwest::Url::parse("https://www.exemple.cm/politique/article-1").unwrap();
+        let html = r#"<html><head><meta name="twitter:image" content="/t.jpg"><meta content="/media/a.jpg?x=1&amp;y=2" property="og:image"><meta property="og:image:width" content="800"></head>"#;
+        assert_eq!(page_image(html, &base).as_deref(), Some("https://www.exemple.cm/media/a.jpg?x=1&y=2"));
+        assert_eq!(page_image("<head></head>", &base), None);
+        assert!(public_url("http://127.0.0.1:8080/x").is_none() && public_url("http://192.168.1.5/a").is_none() && public_url("http://localhost/a").is_none() && public_url("file:///etc/passwd").is_none());
+        assert!(public_url("https://www.rfi.fr/a").is_some());
     }
 
     #[test]

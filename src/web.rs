@@ -485,6 +485,35 @@ async fn facets(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) ->
             }
         }
     }
+    // Per bucket and per theme (stacked-area chart) and posting hour of the day in Cameroon time (UTC+1).
+    let matching: Vec<&Value> = rows.iter().filter(|v| row_matches(v, &q, "")).collect();
+    let mut tcount: std::collections::HashMap<String, i64> = Default::default();
+    for v in &matching {
+        for t in v["themes"].as_array().into_iter().flatten().filter_map(|t| t.as_str()) {
+            *tcount.entry(t.to_string()).or_default() += 1;
+        }
+    }
+    let mut top: Vec<(String, i64)> = tcount.into_iter().collect();
+    top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let top: Vec<String> = top.into_iter().take(6).map(|x| x.0).collect();
+    let mut stack: Vec<Vec<i64>> = vec![vec![0; top.len() + 1]; n];
+    let mut hod = [0i64; 24];
+    for v in &matching {
+        let t = v["published"].as_i64().unwrap_or(0);
+        hod[(((t + 3600) / 3600) % 24) as usize] += 1;
+        if t < first {
+            continue;
+        }
+        let Some(row) = stack.get_mut(((t - first) / bucket) as usize) else { continue };
+        let ths: Vec<usize> = v["themes"].as_array().into_iter().flatten().filter_map(|t| t.as_str()).filter_map(|t| top.iter().position(|x| x == t)).collect();
+        if ths.is_empty() {
+            *row.last_mut().unwrap() += 1;
+        } else {
+            for i in ths {
+                row[i] += 1;
+            }
+        }
+    }
     // Theme x region heat map under the current filters (themes and regions of the matching posts).
     let mut cross: std::collections::HashMap<(String, String), i64> = Default::default();
     for v in rows.iter().filter(|v| row_matches(v, &q, "")) {
@@ -496,7 +525,7 @@ async fn facets(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) ->
     let cross: Vec<Value> = cross.into_iter().map(|((t, r), n)| json!({ "t": t, "r": r, "n": n })).collect();
     let unclassified = rows.iter().filter(|v| row_matches(v, &q, "") && v["themes"].as_array().map_or(true, |a| a.is_empty())).count();
     Ok(Json(json!({
-        "hourly": series.into_iter().map(|(t, l, f)| json!({ "t": t, "local": l, "foreign": f })).collect::<Vec<_>>(), "bucket": bucket, "cross": cross, "unclassified": unclassified,
+        "hourly": series.into_iter().map(|(t, l, f)| json!({ "t": t, "local": l, "foreign": f })).collect::<Vec<_>>(), "bucket": bucket, "stack_keys": top, "stack": stack, "hod": hod.to_vec(), "cross": cross, "unclassified": unclassified,
         "themes": tally("theme", &list("themes")),
         "countries": tally("country", &list("countries")),
         "regions": tally("region", &one("region")),

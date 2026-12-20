@@ -500,3 +500,9 @@ button.cbar.tb{width:100%;background:none;border:0;color:var(--fg);cursor:pointe
 .vg span{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 4px;font:10.5px var(--mono);color:#fff;background:linear-gradient(transparent,rgba(2,6,14,.9));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:1100px){.vizrow,.vizrow.v2{grid-template-columns:1fr}}
 .vgal .empty{grid-column:1/-1;font:13px var(--display);padding:30px 8px;text-align:center}
+.vizrow.v3{grid-template-columns:1.1fr 1fr 1fr}
+.vleg span{display:inline-flex;align-items:center;gap:5px;margin-right:10px;white-space:nowrap}.vleg i{margin-right:0;width:10px;height:10px;border-radius:2px;display:inline-block}.vleg i.dash{height:0;border-top:2px dashed var(--amber);border-radius:0;width:16px}
+.vleg{flex-wrap:wrap}.vhit:hover{fill:rgba(var(--acc-rgb),.08)}
+.vdon{display:flex;flex-direction:column;gap:14px}.dn{display:flex;align-items:center;gap:16px}.dsvg{width:96px;height:96px;flex:none}.dnum{fill:var(--ink);font:600 15px var(--mono)}
+.dn b{font:600 12.5px var(--display);color:var(--mut)}.dl{display:flex;align-items:center;gap:7px;font-size:13px}.dl i{width:9px;height:9px;border-radius:50%}.dl em{font:normal 11.5px var(--mono);color:var(--dim)}
+@media(max-width:1100px){.vizrow.v3{grid-template-columns:1fr}}
