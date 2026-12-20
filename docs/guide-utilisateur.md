@@ -21,6 +21,12 @@ Nom d'utilisateur, mot de passe, puis code à 6 chiffres de l'application d'auth
 ![Tableau de bord](img/02-tableau-de-bord.png)
 
 - **Colonne de gauche** : *Situation* (état des alertes et indice de tension de 0 à 100), *Activité* (un barreau par jour ou par heure, la partie claire étant ce qui est retenu par l'analyse), *Régions* et *Villes les plus citées*.
+
+- **La carte** : cliquez une **ville** pour zoomer dessus. Une fiche s'ouvre avec le nombre de publications et de médias sur 7 jours, la courbe par jour, les images des articles, les thèmes, les pays cités avec la ville et les dernières publications. « Dossier complet » ouvre la liste entière ; Échap ou un clic sur le fond de carte dézoome.
+- **Balayage** : un faisceau fait un tour toutes les 9 secondes. Chaque ville citée par la presse sur la période s'illumine d'un anneau quand le faisceau passe dessus ; plus l'anneau est grand, plus la ville est citée.
+- **Pays voisins** : le tracé des pays autour du Cameroun, en pointillés, avec leur nom.
+
+![Zoom sur une ville](img/20-zoom-ville.png)
 - **Centre** : la carte du Cameroun. Chaque région est colorée et porte son nombre de publications ; les villes sont cliquables et un clic ouvre le panneau de la région. Les boutons du haut activent ou masquent les pays voisins, les villes, la grille, le balayage, la couleur par région et le fond clair. Un avertissement signale les sources en panne.
 - **Machine à remonter le temps** (sous la carte) : fait revivre la carte heure par heure sur 24 h ; « EN DIRECT » revient au présent. Les quatre compteurs du bas : publications, récits suivis, sources, récits à qualifier.
 - **Colonne de droite** : *Récits à traiter*, classés par propagation. Chaque carte indique la région, le niveau (faible, moyen, élevé), le nombre de publications et de sources, la reprise coordonnée éventuelle et, quand le classifieur est fiable, un score « IA ».

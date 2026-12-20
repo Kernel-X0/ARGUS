@@ -22,6 +22,7 @@ await shot("01-connexion");
 await ev(`fetch("/api/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({user:${JSON.stringify(user)},password:${JSON.stringify(pass)}})})`);
 await send("Page.navigate", { url: base }); await sleep(3500);
 await shot("02-tableau-de-bord");
+await ev(`cityFocus("Yaoundé")`); await sleep(2600); await shot("20-zoom-ville"); await ev(`cityBlur()`); await sleep(900);
 const nid = await ev(`fetch("/api/overview?days=7").then(r=>r.json()).then(d=>d.narratives.find(n=>n.sources>1)?.id ?? d.narratives[0].id)`);
 await ev(`loadDetail(${nid})`); await sleep(1800); await shot("03-recit-detail");
 await ev(`closeDetail()`); await sleep(400);

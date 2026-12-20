@@ -1088,13 +1088,16 @@ async fn region_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<Reg
     let outlets = load_outlets(&c);
     let posts: Vec<Value> = c
         .prepare(&format!(
-            "SELECT w.title,w.url,w.source,w.platform,w.published,p.id IS NOT NULL,p.narrative_id,w.region,w.places,w.author
+            "SELECT w.title,w.url,w.source,w.platform,w.published,p.id IS NOT NULL,p.narrative_id,w.region,w.places,w.author,w.image,w.themes,w.countries
              FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE {filter} AND w.published>=?2 ORDER BY w.published DESC LIMIT 300"
         ))
         .and_then(|mut st| {
             st.query_map(params![arg, since], |r| {
                 let mut v = json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
-                           "published": r.get::<_, i64>(4)?, "kept": r.get::<_, bool>(5)?, "narrative_id": r.get::<_, Option<i64>>(6)?, "region": r.get::<_, Option<String>>(7)?, "author": r.get::<_, String>(9)? });
+                           "published": r.get::<_, i64>(4)?, "kept": r.get::<_, bool>(5)?, "narrative_id": r.get::<_, Option<i64>>(6)?, "region": r.get::<_, Option<String>>(7)?, "author": r.get::<_, String>(9)?,
+                           "image": !r.get::<_, String>(10)?.is_empty(),
+                           "themes": r.get::<_, String>(11)?.split(", ").filter(|x| !x.is_empty()).map(String::from).collect::<Vec<_>>(),
+                           "countries": r.get::<_, String>(12)?.split(", ").filter(|x| !x.is_empty()).map(String::from).collect::<Vec<_>>() });
                 origin(&mut v, &r.get::<_, String>(8)?, &outlets);
                 Ok(v)
             })

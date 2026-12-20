@@ -130,21 +130,26 @@ function drawMap(list, hot, towns) {
   const cities = CMR.cities.map(c => {
     const [dx, dy, anchor] = CITYOFF[c.n] || [12, 6, "start"], n = tn[c.n] || 0;
     const mark = c.cap ? `<path class="dia" d="M${c.x} ${c.y - 9}L${c.x + 8} ${c.y}L${c.x} ${c.y + 9}L${c.x - 8} ${c.y}Z"/>` : `<circle cx="${c.x}" cy="${c.y}" r="4.5"/>`;
-    return `<g class="city ${c.cap ? "cap" : ""}" data-c="${esc(c.n)}">${mark}<text x="${c.x + dx}" y="${c.y + dy}" text-anchor="${anchor}">${esc(c.n)}${n ? `<tspan class="cn" dx="6">${n}</tspan>` : ""}</text><title>${esc(c.n)}${n ? " · " + n + " " + t.postsw : ""}</title></g>`;
+    const ping = n ? `<circle class="ping" data-a="${(((Math.atan2(c.x - 330, -(c.y - 480)) * 180 / Math.PI) + 360) % 360).toFixed(1)}" cx="${c.x}" cy="${c.y}" r="${(7 + Math.min(14, n * 1.2)).toFixed(1)}"/>` : "";
+    return `<g class="city ${c.cap ? "cap" : ""}" data-c="${esc(c.n)}">${ping}${mark}<text x="${c.x + dx}" y="${c.y + dy}" text-anchor="${anchor}">${esc(c.n)}${n ? `<tspan class="cn" dx="6">${n}</tspan>` : ""}</text><title>${esc(c.n)}${n ? " · " + n + " " + t.postsw : ""}</title></g>`;
   }).join("");
   const labels = Object.entries(CMR.regions).map(([name, r]) => {
     const n = m[name] || 0, [dx, dy] = NUDGE[name] || [0, 0], x = r.c[0] + dx, y = r.c[1] + dy;
     return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}">${esc(name)}${n ? `<tspan class="rv" dx="9" style="fill:${REGCOL[name] || "#fff"}">${n}</tspan>` : ""}</text>`;
   }).join("");
-  const sweep = `<defs><linearGradient id="swg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc)" stop-opacity="0"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity=".16"/></linearGradient></defs><g class="sweep"><animateTransform attributeName="transform" type="rotate" from="0 330 480" to="360 330 480" dur="9s" repeatCount="indefinite"/><path d="M330 480L330 -300A780 780 0 0 1 700 -150Z" fill="url(#swg)"/></g>`;
+  const sweep = `<defs><linearGradient id="swg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc)" stop-opacity="0"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity=".34"/></linearGradient></defs><g class="sweep"><animateTransform attributeName="transform" type="rotate" from="0 330 480" to="360 330 480" dur="9s" repeatCount="indefinite"/><path d="M330 480L330 -300A780 780 0 0 1 700 -150Z" fill="url(#swg)"/></g>`;
   if (!$("#mb")) { $("#map").innerHTML = `<g id="mb"></g>` + sweep; setTimeout(() => $("#map").classList.add("still"), 1600); }
   $("#mb").innerHTML = g + land + labels + cities;
+  // The beam sweeps every 9 s; a town named in the press lights up at the instant the beam passes over it.
+  const now = $("#map").getCurrentTime ? $("#map").getCurrentTime() : 0;
+  $$("#map .ping").forEach(e => { const hit = (((+e.dataset.a - 30 + 360) % 360) / 360) * 9; e.style.animationDelay = ((((hit - now) % 9) + 9) % 9).toFixed(2) + "s"; });
   const rankHtml = (rows, key, col) => { const top = rows[0] ? rows[0].n : 1; return rows.map(r => `<div class="rk" data-k="${esc(r[key])}" data-r="${esc(r.region || r[key])}"><span><u style="background:${REGCOL[r.region || r[key]] || "var(--acc)"}"></u>${esc(r[key])}</span><i><b style="width:${Math.max(4, r.n / top * 100)}%;background:${layerOn("rcol") ? REGCOL[r.region || r[key]] || "var(--acc)" : ""}"></b></i><em>${r.n}</em></div>`).join(""); };
   $("#regrank").innerHTML = rankHtml([...list].sort((a, b) => b.n - a.n).slice(0, 6), "region");
   $("#townrank").innerHTML = towns && towns.length ? rankHtml(towns.slice(0, 6), "name") : `<div class="dim small">${L("Aucune ville citée sur la période.", "No town named in the period.")}</div>`;
   $$("#regrank .rk").forEach(e => e.onclick = () => loadRegion(e.dataset.r));
-  $$("#townrank .rk").forEach(e => e.onclick = () => loadRegion(e.dataset.r, e.dataset.k));
-  $$("#map .city").forEach(e => e.onclick = ev => { ev.stopPropagation(); loadRegion(CITYREG[e.dataset.c] || "", e.dataset.c); });
+  $$("#townrank .rk").forEach(e => e.onclick = () => cityFocus(e.dataset.k, e.dataset.r));
+  $$("#map .city").forEach(e => e.onclick = ev => { ev.stopPropagation(); cityFocus(e.dataset.c); });
+  $("#map").onclick = ev => { if (ev.target.id === "map" && $("#cityfx").classList.contains("on")) cityBlur(); };
   const tip = $("#maptip"), wrap = $(".mapwrap");
   $$("#map .land").forEach(p => {
     p.onmousemove = e => { const b = wrap.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 220) + "px"; tip.style.top = (e.clientY - b.top + 14) + "px";
@@ -202,7 +207,7 @@ async function loadDash(quiet) {
   $$(".range button").forEach(b => b.classList.toggle("on", +b.dataset.days === days));
   const todo = d.narratives.filter(n => !n.status).length;
   const fig = (v, label, hint, cls = "") => `<div class="fig ${cls}"><div class="v">${v}</div><div class="k">${label}</div><div class="d">${hint}</div></div>`;
-  const delta = k.prev24 ? `${k.posts24 >= k.prev24 ? "+" : ""}${Math.round((k.posts24 - k.prev24) * 100 / k.prev24)} % ${t.vsprev}` : "";
+  const delta = k.prev24 >= 20 ? `${k.posts24 >= k.prev24 ? "+" : ""}${Math.round((k.posts24 - k.prev24) * 100 / k.prev24)} % ${t.vsprev}` : "";
   $("#kpis").innerHTML = fig(k.posts24, t.fig_posts, delta) + fig(d.narratives.length, t.fig_nar, k.alerts ? `${k.alerts} ${t.h_alert}` : "", k.alerts ? "hot" : "")
     + fig(k.sources, t.fig_src, "") + fig(todo, t.fig_todo, k.high ? `${k.high} ${t.h_high}` : "", todo && k.high ? "warn" : "");
   LAST = Object.fromEntries(d.narratives.map(n => [n.id, n]));
@@ -421,6 +426,54 @@ async function loadItem(url, back) {
 }
 
 /* ---------- a region: what was published, by whom, when */
+const VB0 = [-60, -95, 790, 1200];
+let VB = VB0.slice(), vbAnim = 0;
+function zoomMap(to, ms = 650) {
+  const from = VB.slice(), t0 = performance.now(), id = ++vbAnim, ease = x => 1 - Math.pow(1 - x, 3);
+  $("#map").classList.toggle("zoomed", to[2] < VB0[2]);
+  (function step(t) {
+    if (id !== vbAnim) return;
+    const k = ease(Math.min(1, (t - t0) / ms));
+    VB = from.map((v, i) => v + (to[i] - v) * k);
+    $("#map").setAttribute("viewBox", VB.join(" "));
+    if (k < 1) requestAnimationFrame(step);
+  })(t0);
+}
+function cityBlur() { $("#cityfx").classList.remove("on"); $$("#map .city.sel").forEach(e => e.classList.remove("sel")); zoomMap(VB0, 550); }
+async function cityFocus(name, region) {
+  const c = CMR.cities.find(x => x.n === name), reg = region || CITYREG[name] || "";
+  if (!c) { loadRegion(reg, name); return; }
+  closeDetail();
+  const w = 340, h = w * VB0[3] / VB0[2];
+  zoomMap([c.x - w * 0.62, c.y - h / 2, w, h]);
+  $$("#map .city").forEach(e => e.classList.toggle("sel", e.dataset.c === name));
+  const box = $("#cityfx"), col = REGCOL[reg] || "var(--acc)";
+  box.classList.add("on");
+  box.innerHTML = `<button class="close" id="cfx-x" aria-label="${L("Dézoomer", "Zoom out")}">×</button><div class="kick" style="color:${col}">${c.cap ? L("Capitale", "Capital") + " · " : ""}${esc(reg || "Cameroun")}</div><h3>${esc(name)}</h3><div class="skel" style="height:64px"></div>`;
+  $("#cfx-x").onclick = cityBlur;
+  let d;
+  try { d = await api("/api/region?name=" + encodeURIComponent(reg) + "&place=" + encodeURIComponent(name) + "&days=7"); } catch (e) { if (e.message !== "auth") toast(e.message, "err"); return; }
+  if (!box.classList.contains("on")) return;
+  const srcs = {}, th = {}, co = {}; d.posts.forEach(p => { srcs[p.source] = (srcs[p.source] || 0) + 1; (p.themes || []).forEach(t => th[t] = (th[t] || 0) + 1); (p.countries || []).forEach(t => co[t] = (co[t] || 0) + 1); });
+  const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 4), mx = Math.max(1, ...d.daily), kept = d.posts.filter(p => p.kept).length;
+  const shots = d.posts.filter(p => p.image).slice(0, 3), list = d.posts.slice(0, 4);
+  box.innerHTML = `<button class="close" id="cfx-x" aria-label="${L("Dézoomer", "Zoom out")}">×</button>
+    <div class="kick" style="color:${col}">${c.cap ? L("Capitale", "Capital") + " · " : ""}${esc(reg || "Cameroun")} · ${L("7 jours", "7 days")}</div>
+    <h3><span class="dot" style="background:${col}"></span>${esc(name)}</h3>
+    <div class="stats4"><div><b>${d.posts.length}</b><span>${T().postsw}</span></div><div><b>${Object.keys(srcs).length}</b><span>${T().srcs}</span></div><div><b>${d.narratives.length}</b><span>${L("récits", "narratives")}</span></div><div><b>${kept}</b><span>${L("retenues", "kept")}</span></div></div>
+    ${d.posts.length ? `<div class="bars">${d.daily.map(v => `<i style="height:${Math.max(4, v / mx * 100)}%;background:${col}" title="${v}"></i>`).join("")}</div>` : ""}
+    ${shots.length ? `<div class="cshots">${shots.map(p => `<img alt="" loading="lazy" title="${esc(p.title)}" src="/api/img?url=${encodeURIComponent(p.url)}" onerror="this.remove()">`).join("")}</div>` : ""}
+    ${top(th).length ? `<div class="sec">${L("Thèmes", "Themes")}</div><div class="row">${top(th).map(([k, v]) => `<span class="chip">${esc(k)} · ${v}</span>`).join("")}</div>` : ""}
+    ${top(co).length ? `<div class="sec">${L("Pays cités avec cette ville", "Countries named alongside")}</div><div class="row">${top(co).map(([k, v]) => `<span class="chip off">${esc(k)} · ${v}</span>`).join("")}</div>` : ""}
+    ${top(srcs).length ? `<div class="sec">${L("Qui en parle", "Who covers it")}</div><div class="row">${top(srcs).map(([k, v]) => `<span class="chip">${esc(k)} · ${v}</span>`).join("")}</div>` : ""}
+    <div class="sec">${L("Dernières publications", "Latest posts")}</div>
+    ${list.length ? list.map(p => `<div class="cpost"><a href="#" class="cfx-item" data-u="${esc(p.url)}">${esc(p.title)}</a><small>${esc(p.source)} · ${ago(p.published)}</small></div>`).join("") : `<div class="dim small">${L("Aucune publication ne cite cette ville sur la période.", "No post names this town over the period.")}</div>`}
+    <div class="row"><button class="mini" id="cfx-full">${L("Dossier complet", "Full file")}</button><button class="mini" id="cfx-live">${L("Flux en direct", "Live feed")}</button></div>`;
+  $("#cfx-x").onclick = cityBlur;
+  $("#cfx-full").onclick = () => loadRegion(reg, name);
+  $("#cfx-live").onclick = () => { cityBlur(); go("live"); $("#lreg").value = ""; $("#lq").value = name; loadLive(); };
+  $$("#cityfx .cfx-item").forEach(a => a.onclick = e => { e.preventDefault(); loadItem(a.dataset.u, () => cityFocus(name, region)); });
+}
 async function loadRegion(name, place) {
   let d;
   try { d = await api("/api/region?name=" + encodeURIComponent(name) + (place ? "&place=" + encodeURIComponent(place) : "") + "&days=" + (days === 1 ? 1 : 7)); } catch (e) { if (e.message !== "auth") toast(e.message, "err"); return; }
@@ -695,7 +748,7 @@ function applyLayers() { $$("#layers button").forEach(b => { const on = layerOn(
 $$("#layers button").forEach(b => b.onclick = () => { LAYERS[b.dataset.l] = !layerOn(b.dataset.l); localStorage.setItem("argus_layers", JSON.stringify(LAYERS)); applyLayers(); if (b.dataset.l === "rcol") { if (TM.live) loadDash(true); else tmFrame(TM.i); } });
 function closeDetail() { $("#detail").classList.remove("open"); $("#scrim").classList.remove("on"); selected = null; }
 $("#scrim").onclick = closeDetail;
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") { closeDetail(); if ($("#cityfx").classList.contains("on")) cityBlur(); } });
 $$(".range button").forEach(b => b.onclick = () => { days = +b.dataset.days; localStorage.setItem("argus_days", days); loadDash(); });
 function loginMap() {
   $("#loginmap").setAttribute("viewBox", `0 0 ${CMR.w} ${CMR.h}`);
