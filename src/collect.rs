@@ -22,7 +22,7 @@ pub struct NewPost {
 
 /// Names of authors and accounts are not kept unless the operator opts in (ARGUS_SHOW_ACCOUNTS=1).
 pub fn show_accounts() -> bool {
-    std::env::var("ARGUS_SHOW_ACCOUNTS").map_or(false, |v| matches!(v.trim(), "1" | "true" | "oui"))
+    crate::settings::flag("ARGUS_SHOW_ACCOUNTS")
 }
 
 pub fn client() -> reqwest::Client {
@@ -382,7 +382,7 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
 
 /// Connectors that need a key from the client. Without the key they are simply skipped.
 pub fn connectors_enabled() -> (bool, bool) {
-    let set = |k: &str| std::env::var(k).map_or(false, |v| !v.trim().is_empty());
+    let set = |k: &str| crate::settings::get(k).is_some();
     (set("YOUTUBE_API_KEY"), set("TELEGRAM_BOT_TOKEN"))
 }
 
@@ -390,7 +390,7 @@ pub fn connectors_enabled() -> (bool, bool) {
 const YOUTUBE_EVERY_SECS: i64 = 3600;
 
 async fn connectors(db: &Mutex<Connection>, http: &reqwest::Client, keywords: &[String], rules: &[nlp::KeywordRule], rep: &mut Report) {
-    if let Ok(key) = std::env::var("YOUTUBE_API_KEY") {
+    if let Some(key) = crate::settings::get("YOUTUBE_API_KEY") {
         let due = {
             let c = db.lock().unwrap();
             let last = db::meta_get(&c, "yt_last").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
@@ -423,7 +423,7 @@ async fn connectors(db: &Mutex<Connection>, http: &reqwest::Client, keywords: &[
             }
         }
     }
-    if let Ok(token) = std::env::var("TELEGRAM_BOT_TOKEN") {
+    if let Some(token) = crate::settings::get("TELEGRAM_BOT_TOKEN") {
         if !token.trim().is_empty() {
             let offset = db::meta_get(&db.lock().unwrap(), "tg_offset").unwrap_or_else(|| "0".into());
             let url = format!("https://api.telegram.org/bot{}/getUpdates?timeout=0&limit=100&offset={offset}&allowed_updates=%5B%22channel_post%22%5D", token.trim());

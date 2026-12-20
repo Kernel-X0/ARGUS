@@ -459,6 +459,262 @@ async fn media(State(app): State<Ctx>, h: HeaderMap) -> Res {
     Ok(Json(json!({ "sources": sources, "feeds": feeds, "now": now, "social": { "youtube": yt, "telegram": tg, "accounts_shown": crate::collect::show_accounts() } })))
 }
 
+
+// ---------------------------------------------------------------- settings edited in the interface
+async fn settings_get(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let fields = crate::settings::fields();
+    let groups: Vec<Value> = crate::settings::GROUPS
+        .iter()
+        .map(|(id, label)| {
+            let fs: Vec<Value> = fields
+                .iter()
+                .filter(|f| f.group == *id)
+                .map(|f| {
+                    let secret = f.kind == "password";
+                    json!({ "key": f.key, "label": f.label, "kind": f.kind, "help": f.help, "options": f.options,
+                            "set": crate::settings::get(f.key).is_some(), "origin": crate::settings::origin(f.key),
+                            "value": if secret { Value::Null } else { json!(crate::settings::get(f.key).unwrap_or_default()) } })
+                })
+                .collect();
+            json!({ "id": id, "label": label, "fields": fs })
+        })
+        .collect();
+    Ok(Json(json!({ "groups": groups })))
+}
+
+#[derive(Deserialize)]
+struct SettingsBody {
+    values: std::collections::HashMap<String, String>,
+}
+
+/// Saves the fields that were filled. An empty secret leaves it unchanged; "__clear__" removes a value.
+async fn settings_put(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<SettingsBody>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let fields = crate::settings::fields();
+    let c = app.db.lock().unwrap();
+    let mut changed = Vec::new();
+    for (k, v) in &b.values {
+        let Some(f) = fields.iter().find(|f| f.key == k) else { return Err(err(StatusCode::BAD_REQUEST, "réglage inconnu")) };
+        if v.len() > 500 || v.contains('\n') {
+            return Err(err(StatusCode::BAD_REQUEST, "valeur trop longue ou invalide"));
+        }
+        if f.kind == "select" && !v.is_empty() && !f.options.contains(&v.as_str()) {
+            return Err(err(StatusCode::BAD_REQUEST, "choix inconnu"));
+        }
+        if f.kind == "password" && v.is_empty() {
+            continue;
+        }
+        crate::settings::set(&c, k, if v == "__clear__" { "" } else { v });
+        changed.push(*k == f.key);
+        let _ = &changed;
+    }
+    // Names only: values, and above all secrets, never reach the journal.
+    db::audit(&c, &u.name, "réglages modifiés", &b.values.iter().filter(|(_, v)| !(v.is_empty() && fields.iter().any(|f| f.kind == "password"))).map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(", "));
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct TestBody {
+    group: String,
+    to: Option<String>,
+}
+
+async fn settings_test(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<TestBody>) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let mut results: Vec<Value> = Vec::new();
+    let mut push = |name: &str, r: Result<String, String>| results.push(json!({ "name": name, "ok": r.is_ok(), "detail": r.unwrap_or_else(|e| e) }));
+    let ch = alerts::channels();
+    match b.group.as_str() {
+        "email" => {
+            let to = b.to.unwrap_or_default();
+            push("E-mail", match (&ch.smtp, alerts::valid_email(to.trim())) {
+                (None, _) => Err("Renseignez au moins le serveur et l’adresse d’expédition".into()),
+                (_, false) => Err("Indiquez l’adresse qui doit recevoir le message de test".into()),
+                (Some(s), true) => alerts::send_email(s, to.trim(), "[ARGUS] Message de test", "Message de test : l’envoi d’e-mails fonctionne.").await.map(|_| format!("message envoyé à {}", alerts::mask(to.trim()))),
+            });
+        }
+        "sms" => {
+            match &ch.whatsapp.clone().or_else(|| match &ch.sms { Some(alerts::Sms::Twilio { sid, token, from }) => Some((sid.clone(), token.clone(), from.clone())), _ => None }) {
+                Some((sid, token, _)) => {
+                    let r = app.http.get(format!("https://api.twilio.com/2010-04-01/Accounts/{sid}.json")).basic_auth(&sid, Some(&token)).send().await;
+                    push("Twilio", match r { Ok(r) if r.status().is_success() => Ok("compte reconnu".into()), Ok(r) => Err(format!("refusé (HTTP {})", r.status().as_u16())), Err(e) => Err(e.without_url().to_string()) });
+                }
+                None => push("Twilio", Err("Renseignez l’identifiant, le jeton et le numéro d’envoi".into())),
+            }
+            if let Some(alerts::Sms::Webhook { .. }) = &ch.sms {
+                push("Passerelle SMS", Ok("adresse enregistrée (essayez un destinataire SMS pour un envoi réel)".into()));
+            }
+        }
+        "social" => {
+            match &ch.telegram {
+                Some(t) => {
+                    let base = crate::settings::get("TELEGRAM_API_BASE").unwrap_or_else(|| "https://api.telegram.org".into());
+                    let r = app.http.get(format!("{base}/bot{t}/getMe")).send().await;
+                    push("Telegram", match r { Ok(r) if r.status().is_success() => Ok("robot reconnu".into()), Ok(r) => Err(format!("jeton refusé (HTTP {})", r.status().as_u16())), Err(e) => Err(e.without_url().to_string()) });
+                }
+                None => push("Telegram", Err("Aucun jeton renseigné".into())),
+            }
+            match crate::settings::get("YOUTUBE_API_KEY") {
+                Some(k) => {
+                    let r = app.http.get(format!("https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key={k}")).send().await;
+                    push("YouTube", match r { Ok(r) if r.status().is_success() => Ok("clé valide".into()), Ok(r) => Err(format!("clé refusée (HTTP {})", r.status().as_u16())), Err(e) => Err(e.without_url().to_string()) });
+                }
+                None => push("YouTube", Err("Aucune clé renseignée".into())),
+            }
+        }
+        _ => return Err(err(StatusCode::BAD_REQUEST, "groupe inconnu")),
+    }
+    Ok(Json(json!({ "results": results })))
+}
+
+// ---------------------------------------------------------------- AI providers
+fn mask_key(k: &str) -> String {
+    if k.is_empty() { String::new() } else { "••••••••".into() }
+}
+
+async fn ai_providers_get(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin", "analyste"])?;
+    let list: Vec<Value> = crate::ai::providers().iter().map(|p| json!({ "id": p.id, "name": p.name, "kind": p.kind, "base_url": p.base_url, "model": p.model, "vision": p.vision, "key": mask_key(&p.api_key), "local": crate::ai::is_local(p) })).collect();
+    Ok(Json(json!({ "providers": list, "text": crate::ai::active("text").map(|p| p.id), "vision": crate::ai::active("vision").map(|p| p.id) })))
+}
+
+#[derive(Deserialize)]
+struct AiProviderIn {
+    id: Option<String>,
+    name: String,
+    kind: String,
+    base_url: String,
+    model: String,
+    api_key: Option<String>,
+    vision: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct AiConfigBody {
+    providers: Vec<AiProviderIn>,
+    text: Option<String>,
+    vision: Option<String>,
+}
+
+/// Replaces the list of providers. A key left as "••••••••" (or absent) keeps the stored one.
+async fn ai_providers_put(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<AiConfigBody>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let old = crate::ai::providers();
+    let mut out: Vec<crate::ai::Provider> = Vec::new();
+    for p in b.providers {
+        if !["openai", "anthropic"].contains(&p.kind.as_str()) || p.name.trim().is_empty() || p.model.trim().is_empty() || !(p.base_url.starts_with("http://") || p.base_url.starts_with("https://")) {
+            return Err(err(StatusCode::BAD_REQUEST, "chaque modèle demande un nom, un type, une adresse http(s) et un nom de modèle"));
+        }
+        let id = p.id.filter(|i| !i.is_empty()).unwrap_or_else(|| format!("p{}", &crate::auth::new_token()[..8]));
+        let key = match p.api_key.as_deref() {
+            Some(k) if !k.is_empty() && !k.starts_with('•') => k.trim().to_string(),
+            _ => old.iter().find(|o| o.id == id).map(|o| o.api_key.clone()).unwrap_or_default(),
+        };
+        out.push(crate::ai::Provider { id, name: p.name.trim().chars().take(60).collect(), kind: p.kind, base_url: p.base_url.trim().to_string(), model: p.model.trim().to_string(), api_key: key, vision: p.vision.unwrap_or(false) });
+    }
+    let c = app.db.lock().unwrap();
+    crate::settings::set(&c, "ai_providers", &serde_json::to_string(&out).unwrap_or_default());
+    crate::settings::set(&c, "ai_text", b.text.as_deref().unwrap_or(""));
+    crate::settings::set(&c, "ai_vision", b.vision.as_deref().unwrap_or(""));
+    db::audit(&c, &u.name, "modèles d’IA modifiés", &out.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct AiId {
+    id: String,
+}
+
+async fn ai_test(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<AiId>) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let p = crate::ai::providers().into_iter().find(|p| p.id == b.id).ok_or_else(|| err(StatusCode::NOT_FOUND, "modèle introuvable"))?;
+    let t = std::time::Instant::now();
+    match crate::ai::complete(&p, "Réponds par un seul mot.", "Dis « prêt ».", None).await {
+        Ok(r) => Ok(Json(json!({ "ok": true, "answer": r.chars().take(80).collect::<String>(), "ms": t.elapsed().as_millis() as u64 }))),
+        Err(e) => Err(err(StatusCode::BAD_GATEWAY, &e)),
+    }
+}
+
+async fn ai_models(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<AiProviderIn>) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let key = match b.api_key.as_deref() {
+        Some(k) if !k.is_empty() && !k.starts_with('•') => k.to_string(),
+        _ => crate::ai::providers().into_iter().find(|p| Some(&p.id) == b.id.as_ref()).map(|p| p.api_key).unwrap_or_default(),
+    };
+    let p = crate::ai::Provider { id: String::new(), name: b.name, kind: b.kind, base_url: b.base_url, model: String::new(), api_key: key, vision: false };
+    match crate::ai::models(&p).await {
+        Ok(m) => Ok(Json(json!({ "models": m }))),
+        Err(e) => Err(err(StatusCode::BAD_GATEWAY, &e)),
+    }
+}
+
+fn ai_note(c: &rusqlite::Connection, kind: &str, key: &str) -> Value {
+    c.query_row("SELECT text,ts,provider FROM ai_notes WHERE kind=?1 AND ref=?2", params![kind, key], |r| Ok(json!({ "text": r.get::<_, String>(0)?, "ts": r.get::<_, i64>(1)?, "provider": r.get::<_, String>(2)? }))).unwrap_or(Value::Null)
+}
+
+fn ai_save(c: &rusqlite::Connection, kind: &str, key: &str, text: &str, provider: &str) {
+    let _ = c.execute("INSERT INTO ai_notes(kind,ref,text,ts,provider) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(kind,ref) DO UPDATE SET text=?3, ts=?4, provider=?5", params![kind, key, text, db::now(), provider]);
+}
+
+#[derive(Deserialize)]
+struct AiNarrative {
+    id: i64,
+}
+
+/// Second opinion on a narrative from the configured model, built only from what ARGUS holds about it.
+async fn ai_narrative(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<AiNarrative>) -> Res {
+    let u = need(&app, &h, &["admin", "analyste"])?;
+    let p = crate::ai::active("text").ok_or_else(|| err(StatusCode::PRECONDITION_FAILED, "Aucun modèle d’IA configuré : ajoutez-en un dans Réglages › Intelligence artificielle"))?;
+    let prompt = {
+        let c = app.db.lock().unwrap();
+        let label: String = c.query_row("SELECT label FROM narratives WHERE id=?1", params![b.id], |r| r.get(0)).map_err(|_| err(StatusCode::NOT_FOUND, "récit introuvable"))?;
+        let posts: Vec<(String, i64, String, String)> = c
+            .prepare("SELECT source,published,title,summary FROM posts WHERE narrative_id=?1 ORDER BY published LIMIT 14")
+            .and_then(|mut st| st.query_map(params![b.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect()))
+            .unwrap_or_default();
+        let rel = reliability(&c);
+        let mut t = format!("Récit suivi : « {label} »\n\nPublications (ordre chronologique) :\n");
+        for (so, pb, ti, su) in posts {
+            let r = rel.get(&so).map(|r| format!(" [fiabilité passée du média : {} %]", r.0)).unwrap_or_default();
+            t += &format!("- {} · {}{} : {}{}\n", chrono::DateTime::from_timestamp(pb, 0).map(|d| d.format("%d/%m %H:%M").to_string()).unwrap_or_default(), so, r, ti, if su.is_empty() { String::new() } else { format!(" — {}", su.chars().take(300).collect::<String>()) });
+        }
+        let refs = refutations::suggest(&c, &label, None, 3);
+        if !refs.is_empty() {
+            t += "\nDémentis officiels validés proches de ce récit :\n";
+            for r in refs {
+                t += &format!("- {}\n", r["title"].as_str().unwrap_or(""));
+            }
+        }
+        t + "\nRédige : 1) Résumé en 2 phrases. 2) Affirmations vérifiables. 3) Signaux d'alerte (reprise coordonnée, source unique, ton alarmiste, incohérences). 4) Ce qu'il faudrait vérifier, et auprès de qui. Termine par un niveau de confiance de ton analyse (faible, moyen, élevé)."
+    };
+    let text = crate::ai::complete(&p, crate::ai::SYSTEM, &prompt, None).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+    let c = app.db.lock().unwrap();
+    ai_save(&c, "narrative", &b.id.to_string(), &text, &p.name);
+    db::nlog(&c, b.id, &u.name, "analyse par IA", &p.name);
+    Ok(Json(ai_note(&c, "narrative", &b.id.to_string())))
+}
+
+#[derive(Deserialize)]
+struct AiItem {
+    url: String,
+}
+
+/// Summary (and translation) of one article, with the tone towards Cameroon: made for foreign coverage.
+async fn ai_item(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<AiItem>) -> Res {
+    let _ = need(&app, &h, &["admin", "analyste"])?;
+    let p = crate::ai::active("text").ok_or_else(|| err(StatusCode::PRECONDITION_FAILED, "Aucun modèle d’IA configuré : ajoutez-en un dans Réglages › Intelligence artificielle"))?;
+    let (title, summary, source): (String, String, String) = {
+        let c = app.db.lock().unwrap();
+        c.query_row("SELECT title,summary,source FROM wire WHERE url=?1", params![b.url], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|_| err(StatusCode::NOT_FOUND, "publication introuvable"))?
+    };
+    let prompt = format!("Média : {source}\nTitre : {title}\nRésumé : {}\n\nRéponds en français : 1) Titre et résumé traduits (si le texte est déjà en français, résume-le en une phrase). 2) Les affirmations vérifiables. 3) Le ton envers le Cameroun et ses forces de défense : favorable, neutre ou hostile, en une phrase justifiée par le texte. Ne te base que sur ce texte.", summary.chars().take(800).collect::<String>());
+    let text = crate::ai::complete(&p, crate::ai::SYSTEM, &prompt, None).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+    let c = app.db.lock().unwrap();
+    ai_save(&c, "item", &b.url, &text, &p.name);
+    Ok(Json(ai_note(&c, "item", &b.url)))
+}
+
 #[derive(Deserialize)]
 struct IngestItem {
     url: String,
@@ -480,7 +736,7 @@ struct IngestBody {
 /// filter, wire and grouping as everything else.
 async fn ingest(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<IngestBody>) -> Res {
     use sha2::{Digest, Sha256};
-    let token = std::env::var("ARGUS_INGEST_TOKEN").ok().map(|t| t.trim().to_string()).filter(|t| t.len() >= 16);
+    let token = crate::settings::get("ARGUS_INGEST_TOKEN").filter(|t| t.len() >= 16);
     let Some(token) = token else { return Err(err(StatusCode::SERVICE_UNAVAILABLE, "entrée désactivée : définir ARGUS_INGEST_TOKEN (16 caractères au moins)")) };
     let given = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
     // Compare digests so the comparison time does not depend on how many leading characters match.
@@ -718,7 +974,7 @@ async fn item_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<ItemQ
     let outlets = load_outlets(&c);
     let mut origin_v = json!({ "region": region, "source": source, "url": url });
     origin(&mut origin_v, &towns, &outlets);
-    Ok(Json(json!({ "author": author, "accounts_shown": crate::collect::show_accounts(), "all_places": all_places, "where": origin_v["where"],
+    Ok(Json(json!({ "ai": ai_note(&c, "item", &url), "ai_ready": crate::ai::active("text").is_some(), "author": author, "accounts_shown": crate::collect::show_accounts(), "all_places": all_places, "where": origin_v["where"],
         "title": title, "url": url, "domain": domain, "via_google_news": domain == "news.google.com",
         "source": source, "platform": platform, "tags": tags.split(", ").filter(|t| !t.is_empty()).collect::<Vec<_>>(),
         "published": published, "fetched": fetched, "delay_s": fetched - published, "age_s": now - published,
@@ -776,7 +1032,7 @@ async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i
         .and_then(|mut st| st.query_map(params![id], |r| Ok(json!({ "ts": r.get::<_, i64>(0)?, "user": r.get::<_, String>(1)?, "action": r.get::<_, String>(2)?, "detail": r.get::<_, String>(3)? }))).map(|r| r.flatten().collect()))
         .unwrap_or_default();
     let coord = narrative::coordination(&posts.iter().map(|p| (p["source"].as_str().unwrap_or("").to_string(), p["published"].as_i64().unwrap_or(0), p["title"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>());
-    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions, "ml": ml, "log": log, "coordination": coord })))
+    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions, "ml": ml, "log": log, "coordination": coord, "ai": ai_note(&c, "narrative", &id.to_string()) })))
 }
 
 #[derive(Deserialize)]
@@ -1377,6 +1633,13 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/region", get(region_detail))
         .route("/api/outlets", post(set_outlet))
         .route("/api/ingest", post(ingest))
+        .route("/api/settings", get(settings_get).put(settings_put))
+        .route("/api/settings/test", post(settings_test))
+        .route("/api/ai/providers", get(ai_providers_get).put(ai_providers_put))
+        .route("/api/ai/test", post(ai_test))
+        .route("/api/ai/models", post(ai_models))
+        .route("/api/ai/narrative", post(ai_narrative))
+        .route("/api/ai/item", post(ai_item))
         .route("/api/classifier", get(classifier_status))
         .route("/api/classifier/train", post(classifier_train))
         .route("/api/post/:id/detach", post(detach_post))

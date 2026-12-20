@@ -38,6 +38,8 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE INDEX IF NOT EXISTS wire_pub ON wire(published);
          CREATE TABLE IF NOT EXISTS narrative_log(id INTEGER PRIMARY KEY, narrative_id INTEGER NOT NULL, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
          CREATE INDEX IF NOT EXISTS narrative_log_n ON narrative_log(narrative_id);
+         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, secret INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE IF NOT EXISTS ai_notes(kind TEXT NOT NULL, ref TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL, provider TEXT NOT NULL, PRIMARY KEY(kind,ref));
          CREATE TABLE IF NOT EXISTS outlets(
             name TEXT PRIMARY KEY, country TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', region TEXT, note TEXT NOT NULL DEFAULT '');
          CREATE TABLE IF NOT EXISTS feed_status(
@@ -53,6 +55,7 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
         }
     }
     seed(&conn)?;
+    crate::settings::init(path, &conn);
     Ok(conn)
 }
 

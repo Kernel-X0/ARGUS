@@ -150,7 +150,7 @@ pub struct Channels {
 }
 
 fn env(k: &str) -> Option<String> {
-    std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+    crate::settings::get(k)
 }
 
 pub fn channels() -> Channels {

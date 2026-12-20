@@ -1,3 +1,5 @@
+#![recursion_limit = "512"]
+mod ai;
 mod alerts;
 mod auth;
 mod classifier;
@@ -8,6 +10,7 @@ mod narrative;
 mod nlp;
 mod pdf;
 mod refutations;
+mod settings;
 mod report;
 mod web;
 

@@ -30,6 +30,7 @@
     <nav id="nav">
       <button data-v="dash" class="on"><span data-i="n_dash">Tableau de bord</span></button>
       <button data-v="live"><span data-i="n_live">Flux en direct</span></button>
+      <button data-v="settings" class="admin-only"><span data-i="n_settings">Réglages</span></button>
       <button data-v="learn"><span data-i="n_learn">Apprentissage</span></button>
       <button data-v="search"><span data-i="n_search">Recherche</span></button>
       <button data-v="refs"><span data-i="n_refs">Démentis</span></button>
@@ -113,6 +114,16 @@
         <div class="ph" style="margin-top:18px"><span class="sb-title" data-i="l_social">Réseaux sociaux</span></div><div id="lsocial"></div>
         <div class="ph" style="margin-top:18px"><span class="sb-title" data-i="l_feeds">État des flux RSS</span></div><div id="lfeeds"></div></div>
     </div>
+  </section>
+
+  <section id="v-settings" class="view hidden">
+    <div class="setintro sb-panel"><b data-i="st_t">Tout se règle ici</b><p id="stintro">Aucun fichier à modifier : saisissez vos identifiants dans les cases ci-dessous, puis « Tester ». Les mots de passe et clés sont chiffrés dans la base et ne sont plus jamais réaffichés.</p></div>
+    <div id="setgroups"></div>
+    <div class="sb-panel" id="aipanel"><div class="ph"><span class="sb-title" data-i="ai_t">Intelligence artificielle</span></div>
+      <p class="note" id="aiintro"></p><div id="ailist"></div>
+      <div class="row"><select id="aipreset"></select><button class="btn" id="aiadd"></button></div>
+      <div class="aisel"><label><span id="aitxtl"></span><select id="aitext"></select></label><label><span id="aivisl"></span><select id="aivis"></select></label></div>
+      <div class="row"><button class="btn" id="aisave"></button></div></div>
   </section>
 
   <section id="v-learn" class="view hidden">
