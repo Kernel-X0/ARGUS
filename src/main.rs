@@ -235,10 +235,18 @@ async fn main() -> anyhow::Result<()> {
             let bg = app.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                let mut tick = tokio::time::interval(std::time::Duration::from_secs(every * 60));
+                // Direct media feeds every 3 minutes; the full cycle (Google News, GDELT, networks) every `every` minutes.
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(180.min(every * 60)));
+                let per_full = (every * 60 / 180).max(1);
+                let mut n = 0u64;
                 loop {
                     tick.tick().await;
-                    let r = collect::run_cycle(&bg.db, &bg.http).await;
+                    n += 1;
+                    let full = n == 1 || n % per_full == 0;
+                    let r = if full { collect::run_cycle(&bg.db, &bg.http).await } else { collect::run_media(&bg.db, &bg.http).await };
+                    if !full && r.added == 0 {
+                        continue;
+                    }
                     eprintln!("collecte : {} lues, {} nouvelles, {} regroupées, {} erreurs", r.fetched, r.added, r.grouped, r.errors.len());
                     let c = bg.db.lock().unwrap();
                     if let Some(p) = report::weekly_if_due(&c, &bg.report_dir) {

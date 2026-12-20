@@ -168,6 +168,29 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
     let alerts = list.iter().filter(|n| n["propagating"] == true).count();
     let high = list.iter().filter(|n| n["risk"] == "élevé").count();
     let prev24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1 AND published<?2", params![now - 2 * span, now - span], |r| r.get(0)).unwrap_or(0);
+    // A narrative with no place named still has an origin: where the outlets that carry it are based.
+    let outlets = load_outlets(&c);
+    let list: Vec<Value> = list
+        .into_iter()
+        .map(|mut n| {
+            if n["region"].is_null() {
+                let id = n["id"].as_i64().unwrap_or(0);
+                let rows: Vec<(String, String)> = c
+                    .prepare("SELECT DISTINCT source,url FROM posts WHERE narrative_id=?1 LIMIT 40")
+                    .and_then(|mut st| st.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?))).map(|r| r.flatten().collect()))
+                    .unwrap_or_default();
+                let mut countries: Vec<String> = Vec::new();
+                for (src, url) in rows {
+                    let co = outlets.get(&src).map(|o| o.0.clone()).filter(|x| !x.is_empty()).unwrap_or_else(|| tld_country(&url).to_string());
+                    if !co.is_empty() && !countries.contains(&co) {
+                        countries.push(co);
+                    }
+                }
+                n["origin"] = json!(if countries.is_empty() { "lieu non cité".to_string() } else { format!("{} · lieu non cité", countries.iter().take(2).cloned().collect::<Vec<_>>().join(" / ")) });
+            }
+            n
+        })
+        .collect();
     let mut hourly = vec![0i64; 24];
     if let Ok(mut st) = c.prepare("SELECT (?1-published)/3600, COUNT(*) FROM posts WHERE published>=?1-86400 GROUP BY 1") {
         for (b, n) in st.query_map(params![now], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))).into_iter().flatten().flatten() {
@@ -185,10 +208,31 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
         }
     }
     let regions: Vec<Value> = c
-        .prepare("SELECT region, COUNT(*) FROM posts WHERE region IS NOT NULL AND published>=?1 GROUP BY region")
+        .prepare("SELECT region, COUNT(*) FROM wire WHERE region IS NOT NULL AND published>=?1 GROUP BY region")
         .and_then(|mut st| st.query_map(params![now - span], |r| Ok(json!({ "region": r.get::<_, String>(0)?, "n": r.get::<_, i64>(1)? }))).map(|r| r.flatten().collect()))
         .unwrap_or_default();
+    // Everything read (the wire), split into articles the analysis kept and the rest: the activity chart shows both.
+    let (mut w_hourly, mut w_daily) = (vec![0i64; 24], vec![0i64; 7]);
+    if let Ok(mut st) = c.prepare("SELECT published FROM wire WHERE published>=?1-7*86400") {
+        for t in st.query_map(params![now], |r| r.get::<_, i64>(0)).into_iter().flatten().flatten() {
+            let (h, d) = ((now - t) / 3600, (now - t) / 86400);
+            if (0..24).contains(&h) { w_hourly[23 - h as usize] += 1; }
+            if (0..7).contains(&d) { w_daily[6 - d as usize] += 1; }
+        }
+    }
+    let mut towns: std::collections::HashMap<String, i64> = Default::default();
+    if let Ok(mut st) = c.prepare("SELECT places FROM wire WHERE places<>'' AND published>=?1") {
+        for pl in st.query_map(params![now - span], |r| r.get::<_, String>(0)).into_iter().flatten().flatten() {
+            for t in pl.split(", ").filter(|t| !t.is_empty()) { *towns.entry(t.to_string()).or_default() += 1; }
+        }
+    }
+    let mut towns: Vec<(String, i64)> = towns.into_iter().collect();
+    towns.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let towns: Vec<Value> = towns.into_iter().take(40).map(|(n, k)| json!({ "name": n, "n": k, "region": crate::nlp::places(&n).first().map(|p| p.region) })).collect();
+    let wire_total: i64 = c.query_row("SELECT COUNT(*) FROM wire WHERE published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
+    let wire_placed: i64 = c.query_row("SELECT COUNT(*) FROM wire WHERE region IS NOT NULL AND published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
     Ok(Json(json!({
+        "wire": { "hourly": w_hourly, "daily": w_daily, "total": wire_total, "placed": wire_placed, "towns": towns },
         "kpi": { "posts24": posts24, "prev24": prev24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
         "grouping": if crate::embed::get().is_some() { "embeddings" } else { "lexical" }, "hourly": hourly, "daily": daily, "regions": regions, "days": days,
         "narratives": list,
@@ -212,7 +256,7 @@ async fn timeline(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<TlQuery>
     let start = end - steps * 3600;
     let c = app.db.lock().unwrap();
     let posts: Vec<(i64, Option<i64>, Option<String>, String)> = c
-        .prepare("SELECT published, narrative_id, region, source FROM posts WHERE published>=?1 AND published<?2 ORDER BY published")
+        .prepare("SELECT w.published, p.narrative_id, w.region, w.source FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.published>=?1 AND w.published<?2 ORDER BY w.published")
         .and_then(|mut st| st.query_map(params![start - window, end], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect()))
         .unwrap_or_default();
     let mut frames = Vec::with_capacity(steps as usize);
@@ -251,10 +295,63 @@ async fn timeline(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<TlQuery>
     Ok(Json(json!({ "start": start, "end": end, "step": 3600, "window": window / 3600, "frames": frames, "labels": labels })))
 }
 
+
+type Outlets = std::collections::HashMap<String, (String, String, Option<String>)>;
+
+fn load_outlets(c: &rusqlite::Connection) -> Outlets {
+    c.prepare("SELECT name,country,city,region FROM outlets")
+        .and_then(|mut st| st.query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?)))).map(|r| r.flatten().collect()))
+        .unwrap_or_default()
+}
+
+/// Country guessed from the web address when the outlet is not declared (labelled as such in the interface).
+fn tld_country(url: &str) -> &'static str {
+    let host = url.split("//").nth(1).unwrap_or(url).split('/').next().unwrap_or("");
+    match host.rsplit('.').next().unwrap_or("") {
+        "cm" => "Cameroun", "fr" => "France", "be" => "Belgique", "td" => "Tchad", "ma" => "Maroc", "ng" => "Nigeria", "ci" => "Côte d’Ivoire",
+        "sn" => "Sénégal", "ch" => "Suisse", "ca" => "Canada", "ga" => "Gabon", "cf" => "Centrafrique", "uk" => "Royaume-Uni", "de" => "Allemagne",
+        _ => "",
+    }
+}
+
+/// Where a publication comes from: the places its text names, else where its outlet is based.
+/// `kind` says on what ground, so the interface never presents a guess as a fact.
+fn origin(v: &mut Value, towns: &str, outlets: &Outlets) {
+    let region = v["region"].as_str().map(String::from);
+    let source = v["source"].as_str().unwrap_or("").to_string();
+    let url = v["url"].as_str().unwrap_or("").to_string();
+    let places: Vec<&str> = towns.split(", ").filter(|t| !t.is_empty()).collect();
+    let (mut country, mut city, mut basis) = (String::new(), String::new(), "");
+    if let Some((co, ci, _)) = outlets.get(&source) {
+        country = co.clone();
+        city = ci.clone();
+        basis = "déclaré";
+    }
+    if country.is_empty() {
+        let g = tld_country(&url);
+        if !g.is_empty() {
+            country = g.to_string();
+            basis = "domaine";
+        }
+    }
+    let (label, kind) = if !places.is_empty() {
+        (format!("{}{}", places.join(", "), region.as_deref().map(|r| format!(" · {r}")).unwrap_or_default()), "texte")
+    } else if let Some(r) = &region {
+        (r.clone(), "texte")
+    } else if !country.is_empty() {
+        (format!("lieu non cité · média {}{}", if city.is_empty() { String::new() } else { format!("de {city}, ") }, country), "média")
+    } else {
+        ("lieu non cité · origine du média inconnue".to_string(), "inconnu")
+    };
+    v["places"] = json!(places);
+    v["where"] = json!({ "label": label, "kind": kind, "country": country, "city": city, "basis": basis });
+}
+
 #[derive(Deserialize)]
 struct FeedQ {
     source: Option<String>,
     region: Option<String>,
+    place: Option<String>,
     hours: Option<i64>,
     relevant: Option<bool>,
     limit: Option<i64>,
@@ -267,7 +364,7 @@ async fn feed(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) -> R
     let limit = q.limit.unwrap_or(150).clamp(1, 500);
     let c = app.db.lock().unwrap();
     let mut sql = String::from(
-        "SELECT w.title,w.url,w.source,w.platform,w.region,w.published,w.fetched,p.id IS NOT NULL,p.narrative_id
+        "SELECT w.title,w.url,w.source,w.platform,w.region,w.published,w.fetched,p.id IS NOT NULL,p.narrative_id,w.places,w.author
          FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.published>=?1",
     );
     let mut args: Vec<Sql> = vec![Sql::Integer(since)];
@@ -277,6 +374,10 @@ async fn feed(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) -> R
             args.push(Sql::Text(v.to_string()));
         }
     }
+    if let Some(pl) = q.place.as_deref().filter(|v| !v.is_empty()) {
+        sql += " AND (', ' || w.places || ', ') LIKE ?";
+        args.push(Sql::Text(format!("%, {pl}, %")));
+    }
     if q.relevant == Some(true) {
         sql += " AND p.id IS NOT NULL";
     }
@@ -285,11 +386,13 @@ async fn feed(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) -> R
     let items: Vec<Value> = st
         .query_map(params_from_iter(args), |r| {
             Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
-                       "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "fetched": r.get::<_, i64>(6)?, "kept": r.get::<_, bool>(7)?, "narrative_id": r.get::<_, Option<i64>>(8)? }))
+                       "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "fetched": r.get::<_, i64>(6)?, "kept": r.get::<_, bool>(7)?, "narrative_id": r.get::<_, Option<i64>>(8)?, "_p": r.get::<_, String>(9)?, "author": r.get::<_, String>(10)? }))
         })
         .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
         .flatten()
         .collect();
+    let outlets = load_outlets(&c);
+    let items: Vec<Value> = items.into_iter().map(|mut v| { let t = v["_p"].as_str().unwrap_or("").to_string(); v.as_object_mut().map(|o| o.remove("_p")); origin(&mut v, &t, &outlets); v }).collect();
     let now = db::now();
     let count = |secs: i64| -> i64 { c.query_row("SELECT COUNT(*) FROM wire WHERE published>=?1", params![now - secs], |r| r.get(0)).unwrap_or(0) };
     Ok(Json(json!({ "items": items, "now": now, "last_hour": count(3600), "last_24h": count(86400), "last_collect": c.query_row("SELECT MAX(fetched) FROM wire", [], |r| r.get::<_, Option<i64>>(0)).ok().flatten() })))
@@ -312,6 +415,9 @@ async fn media(State(app): State<Ctx>, h: HeaderMap) -> Res {
             .map(|r| r.flatten().collect())
         })
         .unwrap_or_default();
+    let outlets = load_outlets(&c);
+    let sources: Vec<Value> = sources.into_iter().map(|mut v| { let name = v["source"].as_str().unwrap_or("").to_string(); let (co, ci, rg) = outlets.get(&name).cloned().unwrap_or_default(); v["country"] = json!(co); v["city"] = json!(ci); v["home_region"] = json!(rg); v }).collect();
+    let (yt, tg) = crate::collect::connectors_enabled();
     let feeds: Vec<Value> = c
         .prepare("SELECT label,platform,last_fetch,ok,items,kept,error FROM feed_status WHERE platform='rss' ORDER BY label")
         .and_then(|mut st| {
@@ -319,11 +425,37 @@ async fn media(State(app): State<Ctx>, h: HeaderMap) -> Res {
                 .map(|r| r.flatten().collect())
         })
         .unwrap_or_default();
-    Ok(Json(json!({ "sources": sources, "feeds": feeds, "now": now })))
+    Ok(Json(json!({ "sources": sources, "feeds": feeds, "now": now, "social": { "youtube": yt, "telegram": tg, "accounts_shown": crate::collect::show_accounts() } })))
+}
+
+#[derive(Deserialize)]
+struct OutletBody {
+    name: String,
+    country: String,
+    city: String,
+    region: Option<String>,
+}
+
+/// An administrator states where an outlet is based; the interface then shows it on every one of its articles.
+async fn set_outlet(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<OutletBody>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let (name, country, city) = (b.name.trim(), b.country.trim(), b.city.trim());
+    if name.is_empty() || name.len() > 120 || country.len() > 60 || city.len() > 60 {
+        return Err(err(StatusCode::BAD_REQUEST, "nom, pays (60 caractères) ou ville (60 caractères) invalide"));
+    }
+    let region = b.region.as_deref().map(str::trim).filter(|r| !r.is_empty());
+    let c = app.db.lock().unwrap();
+    let _ = c.execute(
+        "INSERT INTO outlets(name,country,city,region) VALUES (?1,?2,?3,?4) ON CONFLICT(name) DO UPDATE SET country=?2, city=?3, region=?4",
+        params![name, country, city, region],
+    );
+    db::audit(&c, &u.name, "média localisé", &format!("{name} : {city}, {country}"));
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
 struct RegionQ {
+    place: Option<String>,
     name: String,
     days: Option<i64>,
 }
@@ -335,26 +467,34 @@ async fn region_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<Reg
     let now = db::now();
     let since = now - days * 86400;
     let c = app.db.lock().unwrap();
+    let by_place = q.place.as_deref().filter(|p| !p.is_empty());
+    let (filter, arg) = match by_place {
+        Some(p) => ("(', ' || w.places || ', ') LIKE ?1", format!("%, {p}, %")),
+        None => ("w.region=?1", q.name.clone()),
+    };
+    let outlets = load_outlets(&c);
     let posts: Vec<Value> = c
-        .prepare(
-            "SELECT w.title,w.url,w.source,w.platform,w.published,p.id IS NOT NULL,p.narrative_id
-             FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.region=?1 AND w.published>=?2 ORDER BY w.published DESC LIMIT 200",
-        )
+        .prepare(&format!(
+            "SELECT w.title,w.url,w.source,w.platform,w.published,p.id IS NOT NULL,p.narrative_id,w.region,w.places,w.author
+             FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE {filter} AND w.published>=?2 ORDER BY w.published DESC LIMIT 300"
+        ))
         .and_then(|mut st| {
-            st.query_map(params![q.name, since], |r| {
-                Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
-                           "published": r.get::<_, i64>(4)?, "kept": r.get::<_, bool>(5)?, "narrative_id": r.get::<_, Option<i64>>(6)? }))
+            st.query_map(params![arg, since], |r| {
+                let mut v = json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
+                           "published": r.get::<_, i64>(4)?, "kept": r.get::<_, bool>(5)?, "narrative_id": r.get::<_, Option<i64>>(6)?, "region": r.get::<_, Option<String>>(7)?, "author": r.get::<_, String>(9)? });
+                origin(&mut v, &r.get::<_, String>(8)?, &outlets);
+                Ok(v)
             })
             .map(|r| r.flatten().collect())
         })
         .unwrap_or_default();
     let narratives: Vec<Value> = c
-        .prepare(
-            "SELECT n.id,n.label,n.status,COUNT(*) FROM posts p JOIN narratives n ON n.id=p.narrative_id
-             WHERE p.region=?1 AND p.published>=?2 GROUP BY n.id ORDER BY COUNT(*) DESC LIMIT 10",
-        )
+        .prepare(&format!(
+            "SELECT n.id,n.label,n.status,COUNT(*) FROM wire w JOIN posts p ON p.url=w.url JOIN narratives n ON n.id=p.narrative_id
+             WHERE {filter} AND w.published>=?2 GROUP BY n.id ORDER BY COUNT(*) DESC LIMIT 10"
+        ))
         .and_then(|mut st| {
-            st.query_map(params![q.name, since], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "label": r.get::<_, String>(1)?, "status": r.get::<_, Option<String>>(2)?, "n": r.get::<_, i64>(3)? })))
+            st.query_map(params![arg, since], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "label": r.get::<_, String>(1)?, "status": r.get::<_, Option<String>>(2)?, "n": r.get::<_, i64>(3)? })))
                 .map(|r| r.flatten().collect())
         })
         .unwrap_or_default();
@@ -363,7 +503,7 @@ async fn region_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<Reg
         let b = ((now - p["published"].as_i64().unwrap_or(now)) / 86400).clamp(0, days - 1);
         daily[(days - 1 - b) as usize] += 1;
     }
-    Ok(Json(json!({ "region": q.name, "days": days, "posts": posts, "narratives": narratives, "daily": daily, "now": now })))
+    Ok(Json(json!({ "region": q.name, "place": by_place, "days": days, "posts": posts, "narratives": narratives, "daily": daily, "now": now })))
 }
 
 #[derive(Deserialize)]
@@ -464,7 +604,12 @@ async fn item_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<ItemQ
     let feed: Option<(i64, i64, Option<String>)> = c.query_row("SELECT last_fetch,ok,error FROM feed_status WHERE label=?1", params![source], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
 
     let words = text.split_whitespace().count();
-    Ok(Json(json!({
+    let (towns, author): (String, String) = c.query_row("SELECT places,author FROM wire WHERE url=?1", params![url], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_default();
+    let all_places: Vec<Value> = crate::nlp::places(&text).iter().map(|p| json!({ "name": p.name, "region": p.region, "is_region": p.is_region })).collect();
+    let outlets = load_outlets(&c);
+    let mut origin_v = json!({ "region": region, "source": source, "url": url });
+    origin(&mut origin_v, &towns, &outlets);
+    Ok(Json(json!({ "author": author, "accounts_shown": crate::collect::show_accounts(), "all_places": all_places, "where": origin_v["where"],
         "title": title, "url": url, "domain": domain, "via_google_news": domain == "news.google.com",
         "source": source, "platform": platform, "tags": tags.split(", ").filter(|t| !t.is_empty()).collect::<Vec<_>>(),
         "published": published, "fetched": fetched, "delay_s": fetched - published, "age_s": now - published,
@@ -1065,6 +1210,7 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/item", get(item_detail))
         .route("/api/media", get(media))
         .route("/api/region", get(region_detail))
+        .route("/api/outlets", post(set_outlet))
         .route("/api/post/:id/detach", post(detach_post))
         .route("/api/refutations", get(list_refutations).post(add_refutation))
         .route("/api/refutations/:id", delete(del_refutation))

@@ -28,13 +28,14 @@ const SENTENCE = ["tagline","user","pass","code","enter","n_dash","n_search","n_
 const sc = v => { const l = v.toLowerCase().replace(/pdf/g, "PDF").replace(/sms/g, "SMS").replace(/\brss\b/g, "RSS").replace(/\bqr\b/g, "QR"); return l.charAt(0).toUpperCase() + l.slice(1); };
 for (const L of Object.values(I18N)) for (const k of SENTENCE) if (typeof L[k] === "string") L[k] = sc(L[k]);
 I18N.fr.n_config = "Sources et alertes"; I18N.en.n_config = "Sources and alerts";
-Object.assign(I18N.fr, { l_refresh: "Collecter maintenant", n_live: "Flux en direct", l_1h: "dernière heure", l_24: "24 heures", l_srcn: "médias actifs (24 h)", l_col: "dernière collecte", l_allsrc: "Tous les médias", l_rel: "Pertinents seulement", l_filter: "Filtrer les titres…", l_pubs: "Publications", l_media: "Médias suivis", l_feeds: "État des flux RSS", tm_t: "Machine à remonter le temps", tm_live: "En direct", tm_live_l: "EN DIRECT", tm_replay: "REJEU", tm_note: "Reconstitué à partir des dates de publication (fenêtre glissante de {w} h). Les récits sont ceux d’aujourd’hui.", tm_loading: "Chargement de l’historique…", tm_sliding: "glissantes", tm_new: "Nouvelles", tm_lasth: "dans l’heure", tm_sub: "Rejeu : l’état de la carte à l’heure indiquée. Revenez à « En direct » pour les données actuelles.", tm_empty: "Aucune publication à cette heure.", alertw: "Alerte", lvl: "niv.", l_light: "Fond clair", l_rcol: "Couleur par région", searching: "Recherche en cours…", resw: "résultats", seenar: "voir le récit", nohint: "La recherche ignore les accents et la casse ; tous les mots saisis doivent apparaître dans le titre ou le résumé.", on_: "actif", off_: "non configuré", smtp_help: "Pour envoyer des e-mails, définissez SMTP_HOST et SMTP_FROM (et SMTP_USER, SMTP_PASSWORD, SMTP_PORT si besoin) dans l’environnement du serveur, puis redémarrez.", sms_help: "Pour les SMS, définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_FROM, ou SMS_WEBHOOK_URL.", conn_help: "Les clés se définissent dans l’environnement du serveur : YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Sans clé, seules la presse et les flux RSS sont collectés.", norecip: "Aucun destinataire : ajoutez une adresse ci-dessous.", nosrc: "Aucun flux supplémentaire.", noref: "Aucun démenti enregistré. Créez-en un avec le formulaire : il sera proposé automatiquement sur les récits proches.", unloc: "publications sans lieu identifié", live: "En direct", l_nb: "Pays voisins", l_city: "Villes", l_grid: "Grille", l_sweep: "Balayage", noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
+Object.assign(I18N.fr, { townt: "Villes les plus citées", l_social: "Réseaux sociaux", l_refresh: "Collecter maintenant", n_live: "Flux en direct", l_1h: "dernière heure", l_24: "24 heures", l_srcn: "médias actifs (24 h)", l_col: "dernière collecte", l_allsrc: "Tous les médias", l_rel: "Pertinents seulement", l_filter: "Filtrer les titres…", l_pubs: "Publications", l_media: "Médias suivis", l_feeds: "État des flux RSS", tm_t: "Machine à remonter le temps", tm_live: "En direct", tm_live_l: "EN DIRECT", tm_replay: "REJEU", tm_note: "Reconstitué à partir des dates de publication (fenêtre glissante de {w} h). Les récits sont ceux d’aujourd’hui.", tm_loading: "Chargement de l’historique…", tm_sliding: "glissantes", tm_new: "Nouvelles", tm_lasth: "dans l’heure", tm_sub: "Rejeu : l’état de la carte à l’heure indiquée. Revenez à « En direct » pour les données actuelles.", tm_empty: "Aucune publication à cette heure.", alertw: "Alerte", lvl: "niv.", l_light: "Fond clair", l_rcol: "Couleur par région", searching: "Recherche en cours…", resw: "résultats", seenar: "voir le récit", nohint: "La recherche ignore les accents et la casse ; tous les mots saisis doivent apparaître dans le titre ou le résumé.", on_: "actif", off_: "non configuré", smtp_help: "Pour envoyer des e-mails, définissez SMTP_HOST et SMTP_FROM (et SMTP_USER, SMTP_PASSWORD, SMTP_PORT si besoin) dans l’environnement du serveur, puis redémarrez.", sms_help: "Pour les SMS, définissez TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN et TWILIO_FROM, ou SMS_WEBHOOK_URL.", conn_help: "Les clés se définissent dans l’environnement du serveur : YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Sans clé, seules la presse et les flux RSS sont collectés.", norecip: "Aucun destinataire : ajoutez une adresse ci-dessous.", nosrc: "Aucun flux supplémentaire.", noref: "Aucun démenti enregistré. Créez-en un avec le formulaire : il sera proposé automatiquement sur les récits proches.", unloc: "publications sans lieu identifié", live: "En direct", l_nb: "Pays voisins", l_city: "Villes", l_grid: "Grille", l_sweep: "Balayage", noreg: "Région non précisée", sitt: "Situation", tens: "Indice de tension", regt: "Régions les plus citées", g_emb: "Regroupement par le sens", g_lex: "Regroupement par vocabulaire", origin: "Première apparition", spread: "reprise par", detach: "Détacher", detached: "Publication détachée dans son propre récit", prox: "proximité avec le récit", timeline: "Chronologie", quick: "Rechercher…", within: "en", act: "Activité", sit: "Situation au", postsw: "publications", from: "issues de", span1: "sur les dernières 24 heures", span7: "sur les 7 derniers jours", topreg: "Région la plus citée", calm: "Aucune alerte en cours", nodata: "Aucune publication sur la période", nodata2: "Lancez une collecte depuis « Sources et alertes » pour alimenter le tableau de bord.", fig_posts: "Publications", fig_nar: "Récits suivis", fig_src: "Sources", fig_todo: "À qualifier", act24: "Publications par heure, 24 h", regmap: "Régions citées, 7 jours", few: "peu", many: "beaucoup", stories: "Récits à traiter", pick: "Sélectionnez un récit pour voir son détail.",
   h_posts: "publications collectées", h_nar: "regroupées par sujet", h_alert: "en propagation", h_high: "à risque élevé", h_src: "sur 24 h", peak: "pic", now: "maintenant", vsprev: "vs période précédente" });
-Object.assign(I18N.en, { l_refresh: "Collect now", n_live: "Live wire", l_1h: "last hour", l_24: "24 hours", l_srcn: "active outlets (24 h)", l_col: "last collection", l_allsrc: "All outlets", l_rel: "Relevant only", l_filter: "Filter titles…", l_pubs: "Posts", l_media: "Followed outlets", l_feeds: "RSS feed status", tm_t: "Time machine", tm_live: "Live", tm_live_l: "LIVE", tm_replay: "REPLAY", tm_note: "Rebuilt from publication dates ({w} h sliding window). Narratives are today’s grouping.", tm_loading: "Loading history…", tm_sliding: "sliding", tm_new: "New", tm_lasth: "in the hour", tm_sub: "Replay: the map as it stood at the time shown. Go back to “Live” for current data.", tm_empty: "No posts at this hour.", alertw: "Alert", lvl: "lvl", l_light: "Light map", l_rcol: "Colour per region", searching: "Searching…", resw: "results", seenar: "view narrative", nohint: "Search ignores accents and case; every word typed must appear in the title or summary.", on_: "active", off_: "not configured", smtp_help: "To send e-mails, set SMTP_HOST and SMTP_FROM (plus SMTP_USER, SMTP_PASSWORD, SMTP_PORT if needed) in the server environment, then restart.", sms_help: "For SMS, set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM, or SMS_WEBHOOK_URL.", conn_help: "Keys go in the server environment: YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Without keys only press and RSS feeds are collected.", norecip: "No recipient: add an address below.", nosrc: "No extra feed.", noref: "No refutation yet. Create one with the form: it will be suggested on similar narratives.", unloc: "posts with no place identified", live: "Live", l_nb: "Neighbours", l_city: "Cities", l_grid: "Grid", l_sweep: "Sweep", noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
+Object.assign(I18N.en, { townt: "Most cited towns", l_social: "Social networks", l_refresh: "Collect now", n_live: "Live wire", l_1h: "last hour", l_24: "24 hours", l_srcn: "active outlets (24 h)", l_col: "last collection", l_allsrc: "All outlets", l_rel: "Relevant only", l_filter: "Filter titles…", l_pubs: "Posts", l_media: "Followed outlets", l_feeds: "RSS feed status", tm_t: "Time machine", tm_live: "Live", tm_live_l: "LIVE", tm_replay: "REPLAY", tm_note: "Rebuilt from publication dates ({w} h sliding window). Narratives are today’s grouping.", tm_loading: "Loading history…", tm_sliding: "sliding", tm_new: "New", tm_lasth: "in the hour", tm_sub: "Replay: the map as it stood at the time shown. Go back to “Live” for current data.", tm_empty: "No posts at this hour.", alertw: "Alert", lvl: "lvl", l_light: "Light map", l_rcol: "Colour per region", searching: "Searching…", resw: "results", seenar: "view narrative", nohint: "Search ignores accents and case; every word typed must appear in the title or summary.", on_: "active", off_: "not configured", smtp_help: "To send e-mails, set SMTP_HOST and SMTP_FROM (plus SMTP_USER, SMTP_PASSWORD, SMTP_PORT if needed) in the server environment, then restart.", sms_help: "For SMS, set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM, or SMS_WEBHOOK_URL.", conn_help: "Keys go in the server environment: YOUTUBE_API_KEY, TELEGRAM_BOT_TOKEN. Without keys only press and RSS feeds are collected.", norecip: "No recipient: add an address below.", nosrc: "No extra feed.", noref: "No refutation yet. Create one with the form: it will be suggested on similar narratives.", unloc: "posts with no place identified", live: "Live", l_nb: "Neighbours", l_city: "Cities", l_grid: "Grid", l_sweep: "Sweep", noreg: "Region not specified", sitt: "Situation", tens: "Tension index", regt: "Most cited regions", g_emb: "Grouped by meaning", g_lex: "Grouped by vocabulary", origin: "First seen", spread: "picked up by", detach: "Detach", detached: "Post moved to its own narrative", prox: "closeness to the narrative", timeline: "Timeline", quick: "Search…", within: "within", act: "Activity", sit: "Situation on", postsw: "posts", from: "from", span1: "over the last 24 hours", span7: "over the last 7 days", topreg: "Most cited region", calm: "No active alert", nodata: "No posts in this period", nodata2: "Run a collection from “Sources and alerts” to fill the dashboard.", fig_posts: "Posts", fig_nar: "Tracked narratives", fig_src: "Sources", fig_todo: "To qualify", act24: "Posts per hour, 24 h", regmap: "Regions mentioned, 7 days", few: "few", many: "many", stories: "Narratives to review", pick: "Select a narrative to see its details.",
   h_posts: "posts collected", h_nar: "grouped by topic", h_alert: "spreading", h_high: "high risk", h_src: "over 24 h", peak: "peak", now: "now", vsprev: "vs previous period" });
 let lang = localStorage.getItem("argus_lang") || "fr";
 const T = () => I18N[lang];
 const REGIONS = ["Adamaoua", "Centre", "Est", "Extrême-Nord", "Littoral", "Nord", "Nord-Ouest", "Ouest", "Sud", "Sud-Ouest"];
+const L = (fr, en) => lang === "fr" ? fr : en;
 let me = null, selected = null, timer = null;
 
 function applyLang() {
@@ -104,15 +105,18 @@ function heat(t) {
 // Label nudges (map units) where a small region would collide with a neighbour.
 // One hue per region (identity), brightness carries the activity; the heat ramp stays available as a layer option.
 const REGCOL = { "Extrême-Nord": "#ffb020", Nord: "#ff7a45", Adamaoua: "#2cf5a0", Est: "#b6f542", Centre: "#45d8ff", Sud: "#12b886", Littoral: "#3b82f6", "Sud-Ouest": "#8a7bff", "Nord-Ouest": "#ff5fa2", Ouest: "#ffd166" };
-const NUDGE = { Littoral: [44, -34], "Sud-Ouest": [-34, 30], "Nord-Ouest": [-14, -14], Ouest: [10, 6] };
+const NUDGE = { Littoral: [52, -8], Centre: [40, -30], Sud: [50, 46], "Sud-Ouest": [-30, 16], "Nord-Ouest": [-14, -14], Ouest: [30, 22] };
 function regFill(name, n, max) {
   if (!layerOn("rcol")) return n ? heat(.12 + .88 * n / Math.max(max, 6)) : "#0b1a31";
   const k = n ? .46 + .5 * Math.min(1, n / Math.max(max, 4)) : .16;
   return `color-mix(in srgb, ${REGCOL[name] || "#45d8ff"} ${Math.round(k * 100)}%, #07111f)`;
 }
-function drawMap(list, hot) {
+const CITYREG = { "Yaoundé": "Centre", Douala: "Littoral", Garoua: "Nord", Maroua: "Extrême-Nord", Bamenda: "Nord-Ouest", Bafoussam: "Ouest", "Ngaoundéré": "Adamaoua", Bertoua: "Est", Ebolowa: "Sud", Buea: "Sud-Ouest" };
+const CITYOFF = { Douala: [-14, 22, "end"], Buea: [-12, -8, "end"], Bamenda: [-12, 6, "end"], Bafoussam: [-12, -10, "end"], "Yaoundé": [14, 6, "start"] };
+function drawMap(list, hot, towns) {
   const m = Object.fromEntries(list.map(r => [r.region, r.n])), max = Math.max(1, ...Object.values(m)), t = T();
-  $("#map").setAttribute("viewBox", "-300 -225 1300 1300");
+  const tn = Object.fromEntries((towns || []).map(x => [x.name, x.n]));
+  $("#map").setAttribute("viewBox", "-60 -95 790 1200");
   let g = "";
   for (let x = -500; x <= 1100; x += 100) g += `<path class="grat" d="M${x} -200V1260"/>`;
   for (let y = -200; y <= 1260; y += 100) g += `<path class="grat" d="M-560 ${y}H1140"/>`;
@@ -123,18 +127,24 @@ function drawMap(list, hot) {
     const n = m[name] || 0, alert = hot.has(name);
     return `<path class="land ${alert ? "alert" : ""}" style="--i:${i};fill:${regFill(name, n, max)}" data-r="${esc(name)}" data-n="${n}" d="${r.d}"/>`;
   }).join("") + [...hot].filter(h => CMR.regions[h]).map(h => `<path class="pulse" d="${CMR.regions[h].d}"/>`).join("");
-  const cities = CMR.cities.map(c => c.cap
-    ? `<g class="city cap"><path d="M${c.x} ${c.y - 8}L${c.x + 7} ${c.y}L${c.x} ${c.y + 8}L${c.x - 7} ${c.y}Z"/><text x="${c.x + 12}" y="${c.y + 5}">${esc(c.n)}</text></g>`
-    : `<g class="city"><circle cx="${c.x}" cy="${c.y}" r="3.6"/>${c.n === "Douala" ? `<text x="${c.x - 9}" y="${c.y + 18}" text-anchor="end">${esc(c.n)}</text>` : ""}<title>${esc(c.n)}</title></g>`).join("");
+  const cities = CMR.cities.map(c => {
+    const [dx, dy, anchor] = CITYOFF[c.n] || [12, 6, "start"], n = tn[c.n] || 0;
+    const mark = c.cap ? `<path class="dia" d="M${c.x} ${c.y - 9}L${c.x + 8} ${c.y}L${c.x} ${c.y + 9}L${c.x - 8} ${c.y}Z"/>` : `<circle cx="${c.x}" cy="${c.y}" r="4.5"/>`;
+    return `<g class="city ${c.cap ? "cap" : ""}" data-c="${esc(c.n)}">${mark}<text x="${c.x + dx}" y="${c.y + dy}" text-anchor="${anchor}">${esc(c.n)}${n ? `<tspan class="cn" dx="6">${n}</tspan>` : ""}</text><title>${esc(c.n)}${n ? " · " + n + " " + t.postsw : ""}</title></g>`;
+  }).join("");
   const labels = Object.entries(CMR.regions).map(([name, r]) => {
     const n = m[name] || 0, [dx, dy] = NUDGE[name] || [0, 0], x = r.c[0] + dx, y = r.c[1] + dy;
-    return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}">${esc(name)}</text>${n ? `<text class="rv" x="${x}" y="${y + 31}">${n}</text>` : ""}`;
+    return `<text class="rn ${n ? "" : "zero"}" x="${x}" y="${y}">${esc(name)}${n ? `<tspan class="rv" dx="9" style="fill:${REGCOL[name] || "#fff"}">${n}</tspan>` : ""}</text>`;
   }).join("");
-  const sweep = `<defs><linearGradient id="swg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc)" stop-opacity="0"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity=".16"/></linearGradient></defs><g class="sweep"><animateTransform attributeName="transform" type="rotate" from="0 330 480" to="360 330 480" dur="9s" repeatCount="indefinite"/><path d="M330 480L330 -300A780 780 0 0 1 700 -208Z" fill="url(#swg)"/><path d="M330 480L330 -300" style="stroke:var(--acc)" stroke-opacity=".5" stroke-width="2"/></g>`;
+  const sweep = `<defs><linearGradient id="swg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--acc)" stop-opacity="0"/><stop offset="1" style="stop-color:var(--acc)" stop-opacity=".16"/></linearGradient></defs><g class="sweep"><animateTransform attributeName="transform" type="rotate" from="0 330 480" to="360 330 480" dur="9s" repeatCount="indefinite"/><path d="M330 480L330 -300A780 780 0 0 1 700 -150Z" fill="url(#swg)"/></g>`;
   if (!$("#mb")) { $("#map").innerHTML = `<g id="mb"></g>` + sweep; setTimeout(() => $("#map").classList.add("still"), 1600); }
   $("#mb").innerHTML = g + land + labels + cities;
-  const rank = [...list].sort((a, b) => b.n - a.n).slice(0, 5), top = rank[0] ? rank[0].n : 1;
-  $("#regrank").innerHTML = rank.length ? rank.map(r => `<div class="rk"><span><u style="background:${REGCOL[r.region] || "var(--acc)"}"></u>${esc(r.region)}</span><i><b style="width:${Math.max(4, r.n / top * 100)}%;background:${layerOn("rcol") ? REGCOL[r.region] || "var(--acc)" : ""}"></b></i><em>${r.n}</em></div>`).join("") : "";
+  const rankHtml = (rows, key, col) => { const top = rows[0] ? rows[0].n : 1; return rows.map(r => `<div class="rk" data-k="${esc(r[key])}" data-r="${esc(r.region || r[key])}"><span><u style="background:${REGCOL[r.region || r[key]] || "var(--acc)"}"></u>${esc(r[key])}</span><i><b style="width:${Math.max(4, r.n / top * 100)}%;background:${layerOn("rcol") ? REGCOL[r.region || r[key]] || "var(--acc)" : ""}"></b></i><em>${r.n}</em></div>`).join(""); };
+  $("#regrank").innerHTML = rankHtml([...list].sort((a, b) => b.n - a.n).slice(0, 6), "region");
+  $("#townrank").innerHTML = towns && towns.length ? rankHtml(towns.slice(0, 6), "name") : `<div class="dim small">${L("Aucune ville citée sur la période.", "No town named in the period.")}</div>`;
+  $$("#regrank .rk").forEach(e => e.onclick = () => loadRegion(e.dataset.r));
+  $$("#townrank .rk").forEach(e => e.onclick = () => loadRegion(e.dataset.r, e.dataset.k));
+  $$("#map .city").forEach(e => e.onclick = ev => { ev.stopPropagation(); loadRegion(CITYREG[e.dataset.c] || "", e.dataset.c); });
   const tip = $("#maptip"), wrap = $(".mapwrap");
   $$("#map .land").forEach(p => {
     p.onmousemove = e => { const b = wrap.getBoundingClientRect(); tip.style.left = Math.min(e.clientX - b.left + 14, b.width - 220) + "px"; tip.style.top = (e.clientY - b.top + 14) + "px";
@@ -144,18 +154,22 @@ function drawMap(list, hot) {
   });
 }
 function activity(d) {
-  const t = T(), a = days === 1 ? d.hourly : d.daily, W = Math.max(240, $("#activity").clientWidth || 290), H = 140, L = 28, B = 26, T0 = 14;
-  const max = Math.max(4, ...a), n = a.length, bw = (W - L) / n, y = v => T0 + (H - B - T0) * (1 - v / max);
-  const lab = i => {
-    if (days === 1) return i === 0 ? "−24 h" : i === n - 1 ? t.now : i === 12 ? "−12 h" : "";
-    const dt = new Date(Date.now() - (n - 1 - i) * 864e5); return dt.toLocaleDateString(lang, { weekday: "short" }).replace(".", "");
-  };
-  const top = Math.max(...a);
-  const grid = [0, .5, 1].map(f => { const yy = y(max * f); return `<line class="gridl" x1="${L}" x2="${W}" y1="${yy}" y2="${yy}"/><text class="axis" x="${L - 6}" y="${yy + 4}" text-anchor="end">${Math.round(max * f)}</text>`; }).join("");
-  const bars = a.map((v, i) => { const x = L + i * bw + bw * .18, w = bw * .64, yy = y(v), last = i === n - 1;
-    return `<rect x="${x}" y="${yy}" width="${w}" height="${Math.max(v ? 2 : 0, H - B - yy)}" rx="2" fill="url(#${v && v === top ? "bg2" : "bg1"})" opacity="${v ? 1 : 0}"><title>${v}</title></rect>
+  const t = T(), kept = days === 1 ? d.hourly : d.daily, wire = days === 1 ? d.wire.hourly : d.wire.daily, n = kept.length;
+  const all = wire.map((v, i) => Math.max(v, kept[i])), W = Math.max(240, $("#activity").clientWidth || 290), H = 150, PL = 30, B = 24, T0 = 12;
+  const max = Math.max(4, ...all), bw = (W - PL) / n, y = v => T0 + (H - B - T0) * (1 - v / max);
+  const when = i => days === 1 ? new Date(Date.now() - (n - 1 - i) * 36e5) : new Date(Date.now() - (n - 1 - i) * 864e5);
+  const lab = i => days === 1 ? (i === 0 ? "−24 h" : i === 12 ? "−12 h" : i === n - 1 ? t.now : "") : when(i).toLocaleDateString(lang, { weekday: "short" }).replace(".", "");
+  const full = i => days === 1 ? when(i).toLocaleString(lang, { weekday: "short", hour: "2-digit", minute: "2-digit" }).replace(/:\d\d$/, ":00") : when(i).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" });
+  const grid = [0, .5, 1].map(f => { const yy = y(max * f); return `<line class="gridl" x1="${PL}" x2="${W}" y1="${yy}" y2="${yy}"/><text class="axis" x="${PL - 6}" y="${yy + 4}" text-anchor="end">${Math.round(max * f)}</text>`; }).join("");
+  const peak = Math.max(...all), pi = all.lastIndexOf(peak);
+  const bars = all.map((v, i) => { const x = PL + i * bw + bw * .16, w = bw * .68, k = Math.min(kept[i], v);
+    return `<g class="abar"><rect class="b-all" x="${x}" y="${y(v)}" width="${w}" height="${Math.max(v ? 2 : 0, y(0) - y(v))}" rx="2"/><rect class="b-kept" x="${x}" y="${y(k)}" width="${w}" height="${Math.max(k ? 2 : 0, y(0) - y(k))}" rx="2"/>
+      <rect class="hit" x="${PL + i * bw}" y="${T0}" width="${bw}" height="${H - B - T0}"/><title>${esc(full(i))} : ${v} ${L("articles lus", "articles read")}, ${k} ${L("retenus par l’analyse", "kept by the analysis")}</title></g>
       <text class="axis" x="${x + w / 2}" y="${H - 8}" text-anchor="middle">${lab(i)}</text>`; }).join("");
-  $("#activity").innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img"><defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--acc2)"/><stop offset="1" style="stop-color:var(--cyan-900)"/></linearGradient><linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--acc-soft)"/><stop offset="1" style="stop-color:var(--acc2)"/></linearGradient></defs>${grid}${bars}</svg>`;
+  const sa = all.reduce((a, b) => a + b, 0), sk = kept.reduce((a, b) => a + b, 0);
+  $("#activity").innerHTML = `<div class="actsum"><span><i class="sw all"></i>${L("Articles lus", "Articles read")} <b>${sa}</b></span><span><i class="sw kept"></i>${L("Retenus par l’analyse", "Kept by the analysis")} <b>${sk}</b></span>${peak ? `<span>${L("Pic", "Peak")} <b>${peak}</b> · ${esc(full(pi))}</span>` : ""}</div>
+    <svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${L("Articles lus et retenus", "Articles read and kept")}">${grid}${bars}</svg>
+    <p class="actnote">${days === 1 ? L("Un barreau par heure.", "One bar per hour.") : L("Un barreau par jour.", "One bar per day.")} ${L("Survolez un barreau pour le détail. La partie claire est ce qui entre dans l’analyse (mots-clés suivis).", "Hover a bar for details. The bright part is what enters the analysis (tracked keywords).")}</p>`;
 }
 function headline(d) {
   const t = T(), k = d.kpi, plural = (n, one, many) => n > 1 ? many : one;
@@ -171,16 +185,16 @@ function headline(d) {
   $("#subline").textContent = k.posts24 ? `${k.posts24} ${t.postsw} ${t.from} ${k.sources} ${t.srcs} ${span}.${top ? ` ${t.topreg} : ${top.region}.` : ""}` : t.nodata2;
 }
 function renderFeed(list) {
-  const t = T(), L = $("#list"), one = w => w.replace(/s$/, "");
-  L.innerHTML = list.map(n => {
+  const t = T(), LST = $("#list"), one = w => w.replace(/s$/, "");
+  LST.innerHTML = list.map(n => {
     const mx = Math.max(1, ...(n.daily || [0]));
     return `<div class="row-story r-${esc(n.risk)} ${n.propagating ? "crit" : ""}" data-id="${n.id}" tabindex="0">
-      <div class="hd"><span class="reg">${esc(n.region || t.noreg)}</span>${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}</div>
+      <div class="hd"><span class="reg">${esc(n.region || n.origin || t.noreg)}</span>${n.propagating ? `<span class="badge b-prop">${t.prop}</span>` : `<span class="badge">${t.risk[n.risk]}</span>`}</div>
       <div class="t">${esc(n.label)}</div>
       <div class="chips"><span class="c n">${n.volume} ${n.volume > 1 ? t.postsw : one(t.postsw)}</span>${n.sources != null && n.sources !== "" ? `<span class="c n">${n.sources} ${n.sources > 1 ? t.srcs : one(t.srcs)}</span>` : ""}${n.last_hour ? `<span class="c">▲ ${n.last_hour} / h</span>` : ""}${n.status ? `<span class="st st-${esc(n.status)} badge">${t.status[n.status] || ""}</span>` : ""}
         <span class="mini-bars">${(n.daily || []).map(v => `<i style="height:${v ? Math.max(3, v / mx * 20) : 1}px;opacity:${v ? 1 : .25}"></i>`).join("")}</span></div></div>`;
   }).join("");
-  $$(".row-story", L).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
+  $$(".row-story", LST).forEach(c => { const open = () => { selected = +c.dataset.id; loadDetail(selected); }; c.onclick = open; c.onkeydown = e => { if (e.key === "Enter") open(); }; });
 }
 async function loadDash(quiet) {
   if (!quiet && !$("#list").children.length) $("#list").innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
@@ -197,18 +211,18 @@ async function loadDash(quiet) {
   $("#grouping").className = "tech " + (emb ? "on" : "off"); $("#grouping").textContent = emb ? t.g_emb : t.g_lex;
   const tension = Math.min(100, k.alerts * 30 + k.high * 12 + todo * 2);
   $("#tension").textContent = tension + " / 100"; requestAnimationFrame(() => { $("#tbar").style.width = tension + "%"; });
-  const located = d.regions.reduce((a, r) => a + r.n, 0), unl = Math.max(0, k.posts24 - located);
-  $("#unloc").innerHTML = k.posts24 && unl ? `<b>${unl}</b> ${t.unloc} (${Math.round(unl * 100 / k.posts24)} %)` : "";
+  const unl = Math.max(0, d.wire.total - d.wire.placed);
+  $("#unloc").innerHTML = d.wire.total && unl ? `<b>${unl}</b> ${L("articles sans lieu cité", "articles with no place named")} (${Math.round(unl * 100 / d.wire.total)} %) · ${L("origine = pays du média", "origin = outlet’s country")}` : "";
   const order = { "élevé": 0, moyen: 1, faible: 2 }, tk = [...d.narratives].sort((a, b) => (b.propagating - a.propagating) || (order[a.risk] - order[b.risk]) || (b.volume - a.volume)).slice(0, 14);
   const items = tk.map(n => `<span class="it r-${esc(n.risk)}" data-id="${n.id}"><b>${n.propagating ? t.prop : t.risk[n.risk]}</b>${esc(n.label)}</span>`).join("");
   $("#ticker").innerHTML = items ? `<div class="tag">${t.live}</div><div class="roll">${items}${items}</div>` : "";
   $$("#ticker .it").forEach(el => el.onclick = () => { selected = +el.dataset.id; loadDetail(selected); });
-  headline(d); drawMap(d.regions, hot); activity(d);
+  headline(d); drawMap(d.regions, hot, d.wire.towns); activity(d);
   applyLayers();
   $$("#kpis .v").forEach(el => countUp(el));
   $("#refreshed").textContent = k.last_collect ? `${t.last} ${ago(k.last_collect)}` : "";
-  const L = $("#list");
-  if (!d.narratives.length) { L.innerHTML = `<div class="empty">${t.nonew}</div>`; return; }
+  const LST = $("#list");
+  if (!d.narratives.length) { LST.innerHTML = `<div class="empty">${t.nonew}</div>`; return; }
   renderFeed(d.narratives);
   if (TM.live) { placeCallouts(d.narratives); tmLoad(); }
 }
@@ -233,7 +247,7 @@ function tmFrame(i) {
   const f = TM.d.frames[Math.max(0, Math.min(TM.d.frames.length - 1, i))], t = T();
   TM.i = Math.max(0, Math.min(TM.d.frames.length - 1, i)); $("#tmslider").value = TM.i;
   $("#tmtime").textContent = new Date(f.t * 1000).toLocaleString(lang, { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-  const rows = f.top.map(([id, c]) => { const L = LAST[id] || {}; return { id, label: TM.d.labels[id] || "#" + id, risk: L.risk || "faible", propagating: !!L.propagating, volume: c, sources: null, last_hour: 0, daily: [], region: L.region, status: L.status }; });
+  const rows = f.top.map(([id, c]) => { const LST = LAST[id] || {}; return { id, label: TM.d.labels[id] || "#" + id, risk: LST.risk || "faible", propagating: !!LST.propagating, volume: c, sources: null, last_hour: 0, daily: [], region: LST.region, status: LST.status }; });
   const hot = new Set(rows.filter(n => n.region && (n.propagating || n.risk === "élevé")).map(n => n.region));
   drawMap(Object.entries(f.regions).map(([region, n]) => ({ region, n })), hot);
   const fig = (v, label, hint, cls = "") => `<div class="fig ${cls}"><div class="v">${v}</div><div class="k">${label}</div><div class="d">${hint}</div></div>`;
@@ -300,7 +314,6 @@ $("#hud").onclick = () => { const m = localStorage.getItem("argus_hud") || "cyan
 applyHud();
 
 /* ---------- helpers for exact times */
-const L = (fr, en) => lang === "fr" ? fr : en;
 const pad2 = n => String(n).padStart(2, "0");
 const hm = ts => { const d = new Date(ts * 1000); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); };
 const dmy = ts => new Date(ts * 1000).toLocaleDateString(lang, { day: "2-digit", month: "short" }).replace(".", "");
@@ -333,7 +346,7 @@ async function loadItem(url, back) {
     <div class="row">
       <span class="chip ${d.kept ? "ok" : "off"}">${d.kept ? L("Retenue par l’analyse", "Kept by the analysis") : L("Hors filtre (affichée sur le flux seulement)", "Filtered out (wire only)")}</span>
       <span class="chip">${L("Langue", "Language")} : ${d.lang === "?" ? L("indéterminée", "unknown") : d.lang.toUpperCase()}</span>
-      ${d.region ? `<span class="chip" style="color:${REGCOL[d.region] || "inherit"}">${esc(d.region)}</span>` : `<span class="chip">${L("Aucun lieu", "No place")}</span>`}
+      <span class="chip" style="color:${REGCOL[d.region] || "inherit"}">${esc(d.where.label)}</span>
     </div>
     <div class="row"><a class="btn" href="${safeUrl(d.url)}" target="_blank" rel="noopener noreferrer">${L("Ouvrir l’article ↗", "Open the article ↗")}</a><button class="mini" id="copyurl">${L("Copier le lien", "Copy link")}</button></div>
 
@@ -343,6 +356,11 @@ async function loadItem(url, back) {
     ${kv(L("Domaine", "Domain"), `${esc(d.domain)}${d.via_google_news ? `<br><small>${L("Lien de redirection Google Actualités : l’article se trouve chez", "Google News redirect: the article is at")} ${esc(d.source)}.</small>` : ""}`)}
     ${kv(L("Lien complet", "Full link"), `<code>${esc(d.url)}</code>`)}
     ${kv(L("Identifiant", "Identifier"), d.post_id ? `post #${d.post_id}` : L("flux uniquement (non analysée)", "wire only (not analysed)"))}
+
+    <div class="sec">${L("Provenance", "Provenance")}</div>
+    ${kv(L("Lieux cités", "Places named"), d.all_places.length ? d.all_places.map(p => `<span class="chip" style="color:${REGCOL[p.region] || "inherit"}">${esc(p.name)}${p.is_region ? "" : " → " + esc(p.region)}</span>`).join(" ") : `<small>${L("aucun lieu camerounais dans le titre ni le résumé", "no Cameroonian place in the title or summary")}</small>`)}
+    ${kv(L("Média basé à", "Outlet based in"), d.where.country || d.where.city ? `${esc([d.where.city, d.where.country].filter(Boolean).join(", "))} <small>(${d.where.basis === "déclaré" ? L("déclaré", "declared") : L("déduit de l’adresse web", "from the web address")})</small>` : `<small>${L("inconnu", "unknown")}</small>`)}
+    ${kv(L("Signature", "Byline"), d.author ? `✍ ${esc(d.author)}` : `<small>${d.accounts_shown ? L("non signée dans le flux", "unsigned in the feed") : L("non conservée (ARGUS_SHOW_ACCOUNTS désactivé)", "not kept (ARGUS_SHOW_ACCOUNTS off)")}</small>`)}
 
     <div class="sec">${L("Chronologie exacte", "Exact timeline")}</div>
     ${kv(L("Publiée le", "Published"), `${esc(fullTime(d.published))}<br><code>${isoTime(d.published)}</code>`)}
@@ -376,29 +394,31 @@ async function loadItem(url, back) {
     ${kv(L("Retenues par l’analyse", "Kept by the analysis"), `${o.kept7} / ${o.n7}${o.n7 ? ` (${Math.round(o.kept7 * 100 / o.n7)} %)` : ""}`)}
     ${kv(L("Dernière publication", "Last post"), o.last ? `${when(o.last)} · ${ago(o.last)}` : "")}
     ${o.feed_ok != null ? kv(L("Flux RSS", "RSS feed"), `${o.feed_ok ? `<span class="chip ok">${L("lu normalement", "read normally")}</span>` : `<span class="chip off">${L("en erreur", "failing")}</span> <small>${esc(o.feed_error || "")}</small>`} <small>${L("relevé à", "read at")} ${hm(o.feed_last)}</small>`) : ""}
+    ${me.role === "admin" ? `<div class="row"><button class="mini" id="editoutlet">${L("Localiser ce média…", "Set this outlet’s location…")}</button></div>` : ""}
     ${kv(L("Publication précédente du média", "Previous post by this outlet"), mini(o.prev))}
     ${kv(L("Publication suivante du média", "Next post by this outlet"), mini(o.next))}
     <div class="note">${L("Les noms d’auteurs et les comptes personnels ne sont pas conservés, par conception. Pour YouTube et Telegram, le compte est un pseudonyme irréversible.", "Author names and personal accounts are not kept, by design. For YouTube and Telegram the account is an irreversible pseudonym.")}</div>
   `, back);
   $("#copyurl").onclick = () => { navigator.clipboard && navigator.clipboard.writeText(d.url).then(() => toast(L("Lien copié", "Link copied"))); };
+  if ($("#editoutlet")) $("#editoutlet").onclick = () => editOutlet(d.source, d.where, () => loadItem(url, back));
   if (n) $("#tonarr").onclick = e => { e.preventDefault(); selected = n.id; loadDetail(n.id); };
   $$("#detail .item-open").forEach(a => a.onclick = e => { e.preventDefault(); loadItem(a.dataset.u, () => loadItem(url, back)); });
 }
 
 /* ---------- a region: what was published, by whom, when */
-async function loadRegion(name) {
+async function loadRegion(name, place) {
   let d;
-  try { d = await api("/api/region?name=" + encodeURIComponent(name) + "&days=" + (days === 1 ? 1 : 7)); } catch (e) { if (e.message !== "auth") toast(e.message, "err"); return; }
+  try { d = await api("/api/region?name=" + encodeURIComponent(name) + (place ? "&place=" + encodeURIComponent(place) : "") + "&days=" + (days === 1 ? 1 : 7)); } catch (e) { if (e.message !== "auth") toast(e.message, "err"); return; }
   const col = REGCOL[name] || "var(--acc)", srcs = {}; d.posts.forEach(p => srcs[p.source] = (srcs[p.source] || 0) + 1);
   const top = Object.entries(srcs).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...d.daily), last = d.posts[0];
   const kept = d.posts.filter(p => p.kept).length;
-  const back = () => loadRegion(name);
+  const back = () => loadRegion(name, place);
   drawerBase(`
-    <div class="kick" style="color:${col}">${L("Région", "Region")} · ${d.days === 1 ? L("24 heures", "24 hours") : L("7 jours", "7 days")}</div>
-    <h3><span class="dot" style="background:${col}"></span>${esc(name)}</h3>
+    <div class="kick" style="color:${col}">${place ? L("Ville", "Town") + (name ? " · " + esc(name) : "") : L("Région", "Region")} · ${d.days === 1 ? L("24 heures", "24 hours") : L("7 jours", "7 days")}</div>
+    <h3><span class="dot" style="background:${col}"></span>${esc(place || name)}</h3>
     <div class="stats4"><div><b>${d.posts.length}</b><span>${T().postsw}</span></div><div><b>${top.length}</b><span>${T().srcs}</span></div><div><b>${d.narratives.length}</b><span>${L("récits", "narratives")}</span></div><div><b>${last ? hm(last.published) : "–"}</b><span>${L("dernière", "latest")}</span></div></div>
     ${d.posts.length ? `<div class="bars">${d.daily.map(v => `<i style="height:${Math.max(4, v / mx * 100)}%;background:${col}" title="${v}"></i>`).join("")}</div>` : ""}
-    <div class="note">${L("Une publication compte pour une région quand son titre ou son résumé cite un lieu de cette région. ", "A post counts for a region when its title or summary names a place in it. ")}${d.posts.length ? `${kept} ${L("sur", "of")} ${d.posts.length} ${L("sont retenues par l’analyse.", "are kept by the analysis.")}` : ""}</div>
+    <div class="note">${L("Une publication compte ici quand son titre ou son résumé cite ce lieu. ", "A post counts here when its title or summary names this place. ")}${d.posts.length ? `${kept} ${L("sur", "of")} ${d.posts.length} ${L("sont retenues par l’analyse.", "are kept by the analysis.")}` : ""}</div>
     ${d.narratives.length ? `<div class="sec">${L("Récits concernés", "Narratives involved")}</div>` + d.narratives.map(x => `<div class="mate"><div><a href="#" class="nar-open" data-n="${x.id}">${esc(x.label)}</a>${x.status ? ` <span class="st st-${esc(x.status)}">${esc(T().status[x.status] || "")}</span>` : ""}</div><span class="chip">${x.n}</span></div>`).join("") : ""}
     ${top.length ? `<div class="sec">${L("Qui publie sur cette région", "Who publishes about this region")}</div><div class="row">${top.map(([s, n]) => `<span class="chip">${esc(s)} · ${n}</span>`).join("")}</div>` : ""}
     <div class="sec">${L("Publications", "Posts")}</div>
@@ -407,13 +427,24 @@ async function loadRegion(name) {
   `);
   $$("#detail .item-open").forEach(a => a.onclick = e => { e.preventDefault(); loadItem(a.dataset.u, back); });
   $$("#detail .nar-open").forEach(a => a.onclick = e => { e.preventDefault(); selected = +a.dataset.n; loadDetail(selected); });
-  $("#reglive").onclick = () => { closeDetail(); go("live"); $("#lreg").value = name; loadLive(); };
+  $("#reglive").onclick = () => { closeDetail(); go("live"); $("#lreg").value = place ? "" : name; $("#lq").value = place || ""; loadLive(); };
 }
-function itemRow(p, withRegion) {
+function whereChip(w, region) {
+  if (!w) return "";
+  return `<span class="wh wh-${w.kind}" style="${region && REGCOL[region] ? "--rc:" + REGCOL[region] : ""}">${esc(w.label)}</span>`;
+}
+function itemRow(p) {
   return `<div class="irow"><div class="it-time"><b>${hm(p.published)}</b><small>${dmy(p.published)}</small></div>
     <div class="it-body"><a href="#" class="item-open" data-u="${esc(p.url)}">${esc(p.title)}</a>
-      <small><b>${esc(p.source)}</b> · ${esc(plat(p.platform))}${withRegion && p.region ? ` · <span style="color:${REGCOL[p.region] || "inherit"}">${esc(p.region)}</span>` : ""} · ${ago(p.published)}</small></div>
+      <small><b>${esc(p.source)}</b> · ${esc(plat(p.platform))}${p.author ? ` · ✍ ${esc(p.author)}` : ""} · ${ago(p.published)}</small>
+      <small>${whereChip(p.where, p.region)}</small></div>
     <span class="chip ${p.kept ? "ok" : "off"}" title="${p.kept ? L("Retenue par l’analyse", "Kept by the analysis") : L("Hors filtre", "Filtered out")}">${p.kept ? L("pertinent", "relevant") : L("hors filtre", "filtered")}</span></div>`;
+}
+
+async function editOutlet(name, cur, done) {
+  const co = prompt(L(`Pays du média « ${name} » :`, `Country of “${name}”:`), cur && cur.country || "Cameroun"); if (co === null) return;
+  const ci = prompt(L("Ville du siège (laisser vide si inconnue) :", "Headquarters city (empty if unknown):"), cur && cur.city || ""); if (ci === null) return;
+  try { await api("/api/outlets", { method: "POST", body: JSON.stringify({ name, country: co, city: ci, region: CITYREG[ci] || null }) }); toast(L("Média localisé", "Outlet located")); done && done(); } catch (e) { toast(e.message, "err"); }
 }
 
 /* ---------- live wire: every article read from the followed media */
@@ -439,16 +470,19 @@ async function loadLive() {
   LIVE.items = d.items; d.items.forEach(i => LIVE.seen.add(i.url));
   drawLive();
   const mx = Math.max(1, ...m.sources.map(s => s.n7));
-  $("#lmedia").innerHTML = m.sources.length ? m.sources.map(s => `<div class="mrow" data-s="${esc(s.source)}"><div class="mn"><b>${esc(s.source)}</b><small>${esc(plat(s.platform))} · ${L("dernière", "last")} ${hm(s.last)} (${ago(s.last)})</small></div>
+  $("#lmedia").innerHTML = m.sources.length ? m.sources.map(s => `<div class="mrow" data-s="${esc(s.source)}"><div class="mn"><b>${esc(s.source)}</b><small>${esc(plat(s.platform))} · ${s.country || s.city ? esc([s.city, s.country].filter(Boolean).join(", ")) : L("origine inconnue", "origin unknown")} · ${L("dernière", "last")} ${hm(s.last)} (${ago(s.last)})</small></div>
     <div class="mb"><i style="width:${Math.max(3, s.n7 / mx * 100)}%"></i></div><div class="mc"><b>${s.n24}</b><small>24 h</small></div><div class="mc"><b>${s.n7}</b><small>7 j</small></div><div class="mc"><b>${s.n7 ? Math.round(s.kept7 * 100 / s.n7) : 0}%</b><small>${L("pert.", "rel.")}</small></div></div>`).join("") : `<div class="empty">${L("Aucune publication : lancez une collecte.", "Nothing yet: run a collection.")}</div>`;
   $$("#lmedia .mrow").forEach(r => r.onclick = () => { $("#lsrc").value = r.dataset.s; loadLive(); });
+  const sc = m.social, on = (ok, key) => ok ? `<span class="tech on">${L("actif", "active")}</span>` : `<span class="tech off">${L("inactif", "inactive")}</span> <small>${L("définir", "set")} <code>${key}</code> ${L("dans .env", "in .env")}</small>`;
+  $("#lsocial").innerHTML = `<div class="frow"><b>YouTube</b>${on(sc.youtube, "YOUTUBE_API_KEY")}</div><div class="frow"><b>Telegram</b>${on(sc.telegram, "TELEGRAM_BOT_TOKEN")}<small>${L("Le robot ne lit que les canaux où il est ajouté comme administrateur.", "The bot only reads channels where it is added as an administrator.")}</small></div>
+    <div class="frow"><b>${L("Noms de comptes et signatures", "Account names and bylines")}</b>${sc.accounts_shown ? `<span class="tech on">${L("affichés", "shown")}</span>` : `<span class="tech off">${L("masqués", "hidden")}</span> <small>ARGUS_SHOW_ACCOUNTS=1</small>`}</div>`;
   $("#lfeeds").innerHTML = m.feeds.length ? m.feeds.map(f => `<div class="frow"><span class="tech ${f.ok ? "on" : "bad"}">${esc(f.label)}</span><small>${f.ok ? `${f.items} ${L("articles lus", "items read")}, ${f.kept} ${L("nouveaux retenus", "new kept")}` : esc(f.error || L("erreur", "error"))} · ${hm(f.last_fetch)}</small></div>`).join("") : `<div class="empty">${L("Aucun flux lu pour l’instant.", "No feed read yet.")}</div>`;
 }
 function drawLive() {
   const q = $("#lq").value.trim().toLowerCase(), list = LIVE.items.filter(i => !q || (i.title + " " + i.source).toLowerCase().includes(q));
   $("#lcount").textContent = `${list.length}${LIVE.items.length >= 300 ? "+" : ""} ${T().postsw}`;
   let day = "";
-  $("#lfeed").innerHTML = list.length ? list.map(i => { const dd = dmy(i.published), head = dd !== day ? `<div class="dayhead">${new Date(i.published * 1000).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" })}</div>` : ""; day = dd; return head + itemRow(i, true).replace('class="irow"', `class="irow${LIVE.fresh && LIVE.fresh.has(i.url) ? " fresh" : ""}"`); }).join("") : `<div class="empty">${L("Aucune publication pour ces critères.", "No post for these filters.")}</div>`;
+  $("#lfeed").innerHTML = list.length ? list.map(i => { const dd = dmy(i.published), head = dd !== day ? `<div class="dayhead">${new Date(i.published * 1000).toLocaleDateString(lang, { weekday: "long", day: "numeric", month: "long" })}</div>` : ""; day = dd; return head + itemRow(i).replace('class="irow"', `class="irow${LIVE.fresh && LIVE.fresh.has(i.url) ? " fresh" : ""}"`); }).join("") : `<div class="empty">${L("Aucune publication pour ces critères.", "No post for these filters.")}</div>`;
   $$("#lfeed .item-open").forEach(a => a.onclick = e => { e.preventDefault(); loadItem(a.dataset.u, null); });
 }
 const LAYERS = JSON.parse(localStorage.getItem("argus_layers") || "{}");

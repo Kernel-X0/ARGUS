@@ -36,13 +36,15 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS wire(
             url TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT NOT NULL, platform TEXT NOT NULL, region TEXT, published INTEGER NOT NULL, fetched INTEGER NOT NULL);
          CREATE INDEX IF NOT EXISTS wire_pub ON wire(published);
+         CREATE TABLE IF NOT EXISTS outlets(
+            name TEXT PRIMARY KEY, country TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', region TEXT, note TEXT NOT NULL DEFAULT '');
          CREATE TABLE IF NOT EXISTS feed_status(
             label TEXT PRIMARY KEY, platform TEXT NOT NULL, last_fetch INTEGER NOT NULL, ok INTEGER NOT NULL, items INTEGER NOT NULL DEFAULT 0, kept INTEGER NOT NULL DEFAULT 0, error TEXT);
          CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
     // Columns added after the first release: embeddings of posts, narratives (centre) and refutations.
-    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''")] {
+    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''"), ("wire", "places", "TEXT NOT NULL DEFAULT ''"), ("wire", "author", "TEXT NOT NULL DEFAULT ''")] {
         let has: bool = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{t}') WHERE name='{c}'"))?.exists([])?;
         if !has {
             conn.execute(&format!("ALTER TABLE {t} ADD COLUMN {c} {ty}"), [])?;
@@ -68,6 +70,35 @@ pub const MEDIA_FEEDS: &[(&str, &str)] = &[
 
 /// First-run keywords, taken from the specification's examples; the administrator edits them.
 fn seed(conn: &Connection) -> anyhow::Result<()> {
+    // Headquarters of outlets whose location is public and certain; the administrator completes the rest.
+    if meta_get(conn, "seed_outlets_v1").is_none() {
+        for (n, country, city, region) in [
+            ("Cameroon-Tribune", "Cameroun", "Yaoundé", Some("Centre")), ("Journal du Cameroun", "Cameroun", "Douala", Some("Littoral")),
+            ("Investir au Cameroun", "Cameroun", "Douala", Some("Littoral")), ("Camer.be", "Belgique", "Bruxelles", None),
+            ("RFI", "France", "Paris", None), ("Jeune Afrique", "France", "Paris", None), ("Africa Intelligence", "France", "Paris", None),
+            ("Afrik", "France", "Paris", None), ("Le360 Afrique", "Maroc", "Casablanca", None),
+            ("Actu Cameroun", "Cameroun", "", None), ("Data Cameroon", "Cameroun", "", None), ("Cameroon News Agency", "Cameroun", "", None), ("Mimi Mefo Info", "Cameroun", "", None),
+            ("237online", "Cameroun", "", None), ("Cameroon Concord News", "Cameroun", "", None), ("Cameroon Intelligence Report", "Cameroun", "", None), ("Cameroun24", "Cameroun", "", None),
+        ] {
+            conn.execute("INSERT OR IGNORE INTO outlets(name,country,city,region) VALUES (?1,?2,?3,?4)", params![n, country, city, region])?;
+        }
+        meta_set(conn, "seed_outlets_v1", "1");
+    }
+    // The gazetteer grew: every stored article gets its places and region again, once.
+    if meta_get(conn, "places_v2").is_none() {
+        let rows: Vec<(String, String, String)> = conn
+            .prepare("SELECT url,title,summary FROM wire")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .flatten()
+            .collect();
+        for (url, t, su) in rows {
+            let pl = crate::nlp::places(&format!("{t} {su}"));
+            let names = pl.iter().filter(|p| !p.is_region).map(|p| p.name).collect::<Vec<_>>().join(", ");
+            conn.execute("UPDATE wire SET region=?1, places=?2 WHERE url=?3", params![pl.first().map(|p| p.region), names, url])?;
+            conn.execute("UPDATE posts SET region=?1 WHERE url=?2", params![pl.first().map(|p| p.region), url])?;
+        }
+        meta_set(conn, "places_v2", "1");
+    }
     if meta_get(conn, "seed_media_v1").is_none() {
         for (name, url) in MEDIA_FEEDS {
             conn.execute("INSERT OR IGNORE INTO sources(name,kind,url) VALUES (?1,'rss',?2)", params![name, url])?;

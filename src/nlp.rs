@@ -142,44 +142,108 @@ pub fn relevant(rules: &[KeywordRule], title: &str, summary: &str, strict: bool)
     rules.iter().any(|r| r.topic.iter().all(|t| words.contains(t)) && (!r.country || cameroon))
 }
 
-const REGIONS: &[(&str, &str)] = &[
-    ("extreme-nord", "Extrême-Nord"), ("maroua", "Extrême-Nord"), ("mora", "Extrême-Nord"), ("kousseri", "Extrême-Nord"),
-    ("nord-ouest", "Nord-Ouest"), ("bamenda", "Nord-Ouest"), ("kumbo", "Nord-Ouest"),
-    ("sud-ouest", "Sud-Ouest"), ("buea", "Sud-Ouest"), ("kumba", "Sud-Ouest"), ("limbe", "Sud-Ouest"), ("mamfe", "Sud-Ouest"),
-    ("garoua", "Nord"), ("adamaoua", "Adamaoua"), ("ngaoundere", "Adamaoua"), ("bertoua", "Est"),
-    ("littoral", "Littoral"), ("douala", "Littoral"), ("bafoussam", "Ouest"), ("ebolowa", "Sud"),
-    ("yaounde", "Centre"),
-    ("nkongsamba", "Littoral"), ("edea", "Littoral"), ("loum", "Littoral"), ("foumban", "Ouest"), ("dschang", "Ouest"), ("mbouda", "Ouest"),
-    ("bangangte", "Ouest"), ("kribi", "Sud"), ("sangmelima", "Sud"), ("mbalmayo", "Centre"), ("bafia", "Centre"), ("obala", "Centre"),
-    ("yagoua", "Extrême-Nord"), ("guider", "Nord"), ("tibati", "Adamaoua"), ("meiganga", "Adamaoua"),
-    ("batouri", "Est"), ("abong-mbang", "Est"), ("tiko", "Sud-Ouest"), ("mundemba", "Sud-Ouest"), ("wum", "Nord-Ouest"), ("nkambe", "Nord-Ouest"),
-    ("ndop", "Nord-Ouest"), ("batibo", "Nord-Ouest"), ("mbengwi", "Nord-Ouest"), ("bonaberi", "Littoral"),
-    // Far North: the Boko Haram theatre in Cameroon, and its main localities.
-    ("haram", "Extrême-Nord"), ("kolofata", "Extrême-Nord"), ("mokolo", "Extrême-Nord"), ("fotokol", "Extrême-Nord"), ("makary", "Extrême-Nord"),
-    ("kaele", "Extrême-Nord"), ("bogo", "Extrême-Nord"), ("maga", "Extrême-Nord"), ("tokombere", "Extrême-Nord"), ("mayo-sava", "Extrême-Nord"),
-    ("mayo-tsanaga", "Extrême-Nord"), ("diamare", "Extrême-Nord"), ("logone-et-chari", "Extrême-Nord"),
-    ("poli", "Nord"), ("figuil", "Nord"), ("guider", "Nord"), ("rey-bouba", "Nord"), ("ngaoundal", "Adamaoua"), ("banyo", "Adamaoua"), ("tignere", "Adamaoua"),
-    ("yokadouma", "Est"), ("garoua-boulai", "Est"), ("moloundou", "Est"), ("lomie", "Est"), ("betare-oya", "Est"),
-    ("akonolinga", "Centre"), ("mbandjock", "Centre"), ("nanga-eboko", "Centre"), ("eseka", "Centre"), ("monatele", "Centre"), ("nkoteng", "Centre"), ("soa", "Centre"), ("mfoundi", "Centre"),
-    ("ambam", "Sud"), ("djoum", "Sud"), ("kye-ossi", "Sud"), ("campo", "Sud"), ("lolodorf", "Sud"), ("zoetele", "Sud"),
-    ("bafang", "Ouest"), ("bandjoun", "Ouest"), ("bamendjou", "Ouest"), ("noun", "Ouest"), ("menoua", "Ouest"), ("mifi", "Ouest"),
-    ("yabassi", "Littoral"), ("manjo", "Littoral"), ("penja", "Littoral"), ("mbanga", "Littoral"), ("dibombari", "Littoral"), ("wouri", "Littoral"),
-    ("muyuka", "Sud-Ouest"), ("tombel", "Sud-Ouest"), ("idenau", "Sud-Ouest"), ("bakassi", "Sud-Ouest"), ("fontem", "Sud-Ouest"), ("bangem", "Sud-Ouest"), ("ekondo-titi", "Sud-Ouest"),
-    ("ndu", "Nord-Ouest"), ("bali", "Nord-Ouest"), ("fundong", "Nord-Ouest"), ("jakiri", "Nord-Ouest"), ("oku", "Nord-Ouest"), ("belo", "Nord-Ouest"), ("bafut", "Nord-Ouest")
+/// Gazetteer: (name as written, region). Region names themselves are listed with kind "region".
+/// Ambiguous words (Bali, Soa, Poli, Campo, Belo...) are left out on purpose: a place that is
+/// sometimes something else would put foreign news on the map.
+const PLACES: &[(&str, &str)] = &[
+    // Adamaoua
+    ("Ngaoundéré", "Adamaoua"), ("Meiganga", "Adamaoua"), ("Tibati", "Adamaoua"), ("Banyo", "Adamaoua"), ("Tignère", "Adamaoua"), ("Ngaoundal", "Adamaoua"),
+    ("Djohong", "Adamaoua"), ("Mbéré", "Adamaoua"), ("Djerem", "Adamaoua"),
+    // Centre
+    ("Yaoundé", "Centre"), ("Mbalmayo", "Centre"), ("Bafia", "Centre"), ("Obala", "Centre"), ("Akonolinga", "Centre"), ("Mbandjock", "Centre"), ("Nanga-Eboko", "Centre"),
+    ("Eséka", "Centre"), ("Monatélé", "Centre"), ("Nkoteng", "Centre"), ("Ntui", "Centre"), ("Makénéné", "Centre"), ("Mfou", "Centre"), ("Mbankomo", "Centre"),
+    ("Ngoumou", "Centre"), ("Okola", "Centre"), ("Bokito", "Centre"), ("Ombessa", "Centre"), ("Mfoundi", "Centre"), ("Lekié", "Centre"), ("Mbam-et-Inoubou", "Centre"),
+    ("Nyong-et-Kéllé", "Centre"), ("Nyong-et-Mfoumou", "Centre"), ("Etoudi", "Centre"), ("Nsimalen", "Centre"), ("Mvolyé", "Centre"), ("Mendong", "Centre"), ("Biyem-Assi", "Centre"),
+    // Est
+    ("Bertoua", "Est"), ("Batouri", "Est"), ("Abong-Mbang", "Est"), ("Yokadouma", "Est"), ("Garoua-Boulaï", "Est"), ("Moloundou", "Est"), ("Lomié", "Est"),
+    ("Bélabo", "Est"), ("Doumé", "Est"), ("Betaré-Oya", "Est"), ("Dimako", "Est"), ("Ngoura", "Est"), ("Kadey", "Est"), ("Haut-Nyong", "Est"), ("Boumba-et-Ngoko", "Est"), ("Lom-et-Djérem", "Est"),
+    // Extrême-Nord
+    ("Maroua", "Extrême-Nord"), ("Mora", "Extrême-Nord"), ("Kousséri", "Extrême-Nord"), ("Yagoua", "Extrême-Nord"), ("Mokolo", "Extrême-Nord"), ("Kaélé", "Extrême-Nord"),
+    ("Bogo", "Extrême-Nord"), ("Kolofata", "Extrême-Nord"), ("Fotokol", "Extrême-Nord"), ("Makary", "Extrême-Nord"), ("Tokombéré", "Extrême-Nord"), ("Mayo-Sava", "Extrême-Nord"),
+    ("Mayo-Tsanaga", "Extrême-Nord"), ("Mayo-Danay", "Extrême-Nord"), ("Mayo-Kani", "Extrême-Nord"), ("Diamaré", "Extrême-Nord"), ("Logone-et-Chari", "Extrême-Nord"),
+    ("Guidiguis", "Extrême-Nord"), ("Blangoua", "Extrême-Nord"), ("Waza", "Extrême-Nord"), ("Amchidé", "Extrême-Nord"), ("Limani", "Extrême-Nord"), ("Bourrha", "Extrême-Nord"),
+        // Littoral
+    ("Douala", "Littoral"), ("Edéa", "Littoral"), ("Nkongsamba", "Littoral"), ("Loum", "Littoral"), ("Mbanga", "Littoral"), ("Manjo", "Littoral"), ("Melong", "Littoral"),
+    ("Penja", "Littoral"), ("Njombé-Penja", "Littoral"), ("Dibombari", "Littoral"), ("Yabassi", "Littoral"), ("Bonabéri", "Littoral"), ("Logbaba", "Littoral"), ("Ndogbong", "Littoral"),
+    ("Japoma", "Littoral"), ("Moungo", "Littoral"), ("Wouri", "Littoral"), ("Nkam", "Littoral"), ("Sanaga-Maritime", "Littoral"), ("Akwa", "Littoral"), ("Bonanjo", "Littoral"),
+    // Nord
+    ("Garoua", "Nord"), ("Guider", "Nord"), ("Figuil", "Nord"), ("Rey-Bouba", "Nord"), ("Tcholliré", "Nord"), ("Touboro", "Nord"), ("Pitoa", "Nord"), ("Lagdo", "Nord"),
+    ("Mayo-Oulo", "Nord"), ("Bibemi", "Nord"), ("Benoué", "Nord"), ("Mayo-Louti", "Nord"), ("Mayo-Rey", "Nord"), ("Faro", "Nord"),
+    // Nord-Ouest
+    ("Bamenda", "Nord-Ouest"), ("Kumbo", "Nord-Ouest"), ("Wum", "Nord-Ouest"), ("Nkambe", "Nord-Ouest"), ("Ndop", "Nord-Ouest"), ("Batibo", "Nord-Ouest"), ("Mbengwi", "Nord-Ouest"),
+    ("Fundong", "Nord-Ouest"), ("Jakiri", "Nord-Ouest"), ("Bafut", "Nord-Ouest"), ("Mezam", "Nord-Ouest"), ("Boyo", "Nord-Ouest"), ("Donga-Mantung", "Nord-Ouest"),
+    ("Menchum", "Nord-Ouest"), ("Ngoketunjia", "Nord-Ouest"), ("Babessi", "Nord-Ouest"), ("Njinikom", "Nord-Ouest"), ("Mankon", "Nord-Ouest"), ("Nkwen", "Nord-Ouest"),
+    // Ouest
+    ("Bafoussam", "Ouest"), ("Dschang", "Ouest"), ("Foumban", "Ouest"), ("Mbouda", "Ouest"), ("Bangangté", "Ouest"), ("Bafang", "Ouest"), ("Bandjoun", "Ouest"), ("Foumbot", "Ouest"),
+    ("Kékem", "Ouest"), ("Bamendjou", "Ouest"), ("Batié", "Ouest"), ("Menoua", "Ouest"), ("Mifi", "Ouest"), ("Haut-Nkam", "Ouest"), ("Hauts-Plateaux", "Ouest"),
+    ("Koung-Khi", "Ouest"), ("Bamboutos", "Ouest"),
+    // Sud
+    ("Ebolowa", "Sud"), ("Kribi", "Sud"), ("Sangmélima", "Sud"), ("Ambam", "Sud"), ("Djoum", "Sud"), ("Kyé-Ossi", "Sud"), ("Lolodorf", "Sud"), ("Zoétélé", "Sud"),
+    ("Meyomessala", "Sud"), ("Bipindi", "Sud"), ("Mvila", "Sud"), ("Dja-et-Lobo", "Sud"), ("Vallée-du-Ntem", "Sud"), ("Lobé", "Sud"),
+    // Sud-Ouest
+    ("Buea", "Sud-Ouest"), ("Limbé", "Sud-Ouest"), ("Kumba", "Sud-Ouest"), ("Mamfe", "Sud-Ouest"), ("Tiko", "Sud-Ouest"), ("Muyuka", "Sud-Ouest"), ("Mundemba", "Sud-Ouest"),
+    ("Idenau", "Sud-Ouest"), ("Ekondo-Titi", "Sud-Ouest"), ("Fontem", "Sud-Ouest"), ("Bangem", "Sud-Ouest"), ("Tombel", "Sud-Ouest"), ("Nguti", "Sud-Ouest"), ("Mbonge", "Sud-Ouest"),
+    ("Akwaya", "Sud-Ouest"), ("Eyumojock", "Sud-Ouest"), ("Fako", "Sud-Ouest"), ("Manyu", "Sud-Ouest"), ("Lebialem", "Sud-Ouest"), ("Ndian", "Sud-Ouest"),
+    ("Kupe-Muanenguba", "Sud-Ouest"), ("Bakassi", "Sud-Ouest"), ("Menji", "Sud-Ouest"), ("Mont Cameroun", "Sud-Ouest"), ("Mount Cameroon", "Sud-Ouest"),
 ];
 
-/// Same lookup as `region`, also returning the word that triggered it (shown to analysts as the reason).
-pub fn region_term(text: &str) -> Option<(&'static str, &'static str)> {
-    let flat = strip_accents(&text.to_lowercase());
-    let words: Vec<&str> = flat.split(|c: char| !(c.is_alphanumeric() || c == '-')).collect();
-    REGIONS.iter().find(|(k, _)| words.contains(k)).map(|(k, r)| (*k, *r))
+/// Region names, French and English spellings.
+const REGION_NAMES: &[(&str, &str)] = &[
+    ("Extrême-Nord", "Extrême-Nord"), ("Far North", "Extrême-Nord"), ("Far-North", "Extrême-Nord"),
+    ("Nord-Ouest", "Nord-Ouest"), ("North West", "Nord-Ouest"), ("North-West", "Nord-Ouest"), ("Northwest", "Nord-Ouest"), ("NOSO", "Nord-Ouest"),
+    ("Sud-Ouest", "Sud-Ouest"), ("South West", "Sud-Ouest"), ("South-West", "Sud-Ouest"), ("Southwest", "Sud-Ouest"),
+    ("Adamaoua", "Adamaoua"), ("Adamawa", "Adamaoua"), ("Littoral", "Littoral"),
+    ("Boko Haram", "Extrême-Nord"), ("Lac Tchad", "Extrême-Nord"), ("Lake Chad", "Extrême-Nord"),
+];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    /// Name as it should be displayed.
+    pub name: &'static str,
+    pub region: &'static str,
+    /// True when the name is a region, false for a town, a department or a landmark.
+    pub is_region: bool,
 }
 
-/// Cameroonian region named in a text, from compound region names and main towns only.
+fn gazetteer() -> &'static Vec<(String, Place)> {
+    static G: std::sync::OnceLock<Vec<(String, Place)>> = std::sync::OnceLock::new();
+    G.get_or_init(|| {
+        let key = |n: &str| strip_accents(&n.to_lowercase()).split(|c: char| !(c.is_alphanumeric() || c == '-')).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let mut v: Vec<(String, Place)> = PLACES.iter().map(|(n, r)| (key(n), Place { name: n, region: r, is_region: false })).collect();
+        v.extend(REGION_NAMES.iter().map(|(n, r)| (key(n), Place { name: r, region: r, is_region: true })));
+        // The bare regions that are also common words only count when written as a region name.
+        v
+    })
+}
+
+/// Every place named in a text, in order of appearance, without repeats. Towns and departments come with
+/// their region; the word "centre", "est", "ouest", "nord" or "sud" alone is never taken for a region.
+pub fn places(text: &str) -> Vec<Place> {
+    let norm = format!(" {} ", strip_accents(&text.to_lowercase()).split(|c: char| !(c.is_alphanumeric() || c == '-')).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+    let mut hits: Vec<(usize, &Place)> = Vec::new();
+    for (k, p) in gazetteer() {
+        if let Some(i) = norm.find(&format!(" {k} ")) {
+            hits.push((i, p));
+        }
+    }
+    hits.sort_by_key(|h| h.0);
+    let mut out: Vec<Place> = Vec::new();
+    for (_, p) in hits {
+        if !out.iter().any(|o| o.name == p.name) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+/// Same lookup as `region`, also returning the place that triggered it (shown to analysts as the reason).
+pub fn region_term(text: &str) -> Option<(&'static str, &'static str)> {
+    places(text).first().map(|p| (p.name, p.region))
+}
+
+/// Cameroonian region named in a text, from the first place it mentions.
 pub fn region(text: &str) -> Option<&'static str> {
-    let flat = strip_accents(&text.to_lowercase());
-    let words: Vec<&str> = flat.split(|c: char| !(c.is_alphanumeric() || c == '-')).collect();
-    REGIONS.iter().find(|(k, _)| words.contains(k)).map(|(_, r)| *r)
+    places(text).first().map(|p| p.region)
 }
 
 #[cfg(test)]
@@ -209,6 +273,16 @@ mod tests {
         assert_eq!(region("Un convoi attaqué près de Kolofata"), Some("Extrême-Nord"));
         assert_eq!(region("Reunion à Yokadouma"), Some("Est"));
         assert_eq!(region("Le ministère signe un partenariat avec Hysacam"), None);
+    }
+
+    #[test]
+    fn places_come_with_names_in_order_and_english_spellings() {
+        let p = places("Clashes in Kumbo, North West region, then fighting reached Bamenda and Kumbo again");
+        assert_eq!(p.iter().map(|x| x.name).collect::<Vec<_>>(), vec!["Kumbo", "Nord-Ouest", "Bamenda"]);
+        assert_eq!(places("Ngaoundéré et Garoua-Boulaï")[0].region, "Adamaoua");
+        assert!(places("Séisme à Bali, en Indonésie").is_empty());
+        assert!(places("Le centre de la ville, à l'est du pays").is_empty());
+        assert_eq!(region_term("Visite à Etoudi"), Some(("Etoudi", "Centre")));
     }
 
     #[test]

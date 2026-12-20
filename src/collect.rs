@@ -15,6 +15,13 @@ pub struct NewPost {
     pub published: i64,
     /// Categories declared by the feed for this article (comma separated); empty for other platforms.
     pub tags: String,
+    /// Public signature of the article or public account name; empty unless ARGUS_SHOW_ACCOUNTS is set.
+    pub author: String,
+}
+
+/// Names of authors and accounts are not kept unless the operator opts in (ARGUS_SHOW_ACCOUNTS=1).
+pub fn show_accounts() -> bool {
+    std::env::var("ARGUS_SHOW_ACCOUNTS").map_or(false, |v| matches!(v.trim(), "1" | "true" | "oui"))
 }
 
 pub fn client() -> reqwest::Client {
@@ -54,7 +61,8 @@ pub fn parse_feed(bytes: &[u8], default_source: &str, platform: &'static str) ->
             .unwrap_or_default();
         let published = e.published.or(e.updated).map(|d| d.timestamp()).unwrap_or_else(db::now);
         let tags = e.categories.iter().map(|c| c.label.clone().unwrap_or_else(|| c.term.clone())).filter(|t| !t.trim().is_empty()).take(12).collect::<Vec<_>>().join(", ");
-        out.push(NewPost { url, title, summary: summary.chars().take(600).collect(), source, platform, published, tags });
+        let author = if show_accounts() { e.authors.iter().map(|a| a.name.trim().to_string()).filter(|n| !n.is_empty()).take(3).collect::<Vec<_>>().join(", ") } else { String::new() };
+        out.push(NewPost { url, title, summary: summary.chars().take(600).collect(), source, platform, published, tags, author });
     }
     out
 }
@@ -77,6 +85,7 @@ pub fn parse_gdelt(body: &str) -> Vec<NewPost> {
             platform: "presse",
             published,
             tags: String::new(),
+            author: String::new(),
         });
     }
     out
@@ -96,9 +105,11 @@ fn store_noting(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRul
             continue;
         }
         // Everything read is kept on the wire (live page); only relevant items become analysed posts.
+        let pl = nlp::places(&format!("{} {}", p.title, p.summary));
+        let towns = pl.iter().filter(|x| !x.is_region).map(|x| x.name).collect::<Vec<_>>().join(", ");
         let _ = conn.execute(
-            "INSERT OR IGNORE INTO wire(url,title,source,platform,region,published,fetched,summary,tags) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-            params![p.url, p.title, p.source, p.platform, nlp::region(&format!("{} {}", p.title, p.summary)), p.published, now, p.summary, p.tags],
+            "INSERT OR IGNORE INTO wire(url,title,source,platform,region,published,fetched,summary,tags,places,author) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            params![p.url, p.title, p.source, p.platform, pl.first().map(|x| x.region), p.published, now, p.summary, p.tags, towns, p.author],
         );
         if !nlp::relevant(rules, &p.title, &p.summary, strict) {
             filtered += 1;
@@ -140,10 +151,11 @@ pub fn parse_youtube(body: &str) -> Vec<NewPost> {
             url: format!("https://www.youtube.com/watch?v={id}"),
             title: nlp::strip_html(title),
             summary: nlp::strip_html(it["snippet"]["description"].as_str().unwrap_or("")).chars().take(600).collect(),
-            source: pseudonym("youtube", channel),
+            source: if show_accounts() { it["snippet"]["channelTitle"].as_str().map(|t| format!("YouTube · {}", nlp::strip_html(t))).unwrap_or_else(|| pseudonym("youtube", channel)) } else { pseudonym("youtube", channel) },
             platform: "youtube",
             published,
             tags: String::new(),
+            author: String::new(),
         });
     }
     out
@@ -170,10 +182,11 @@ pub fn parse_telegram(body: &str) -> (Vec<NewPost>, Option<i64>) {
             url: format!("https://t.me/{user}/{mid}"),
             title,
             summary: text.chars().take(600).collect(),
-            source: pseudonym("telegram", &m["chat"]["id"].as_i64().unwrap_or(0).to_string()),
+            source: if show_accounts() { format!("Telegram · @{user}") } else { pseudonym("telegram", &m["chat"]["id"].as_i64().unwrap_or(0).to_string()) },
             platform: "telegram",
             published: m["date"].as_i64().unwrap_or_else(db::now),
             tags: String::new(),
+            author: String::new(),
         });
     }
     (out, next)
@@ -209,6 +222,15 @@ pub fn backfill_regions(c: &Connection) -> usize {
 }
 
 pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report {
+    cycle(db, http, false).await
+}
+
+/// Quick pass: only the direct feeds of the media, so a new article shows within minutes.
+pub async fn run_media(db: &Mutex<Connection>, http: &reqwest::Client) -> Report {
+    cycle(db, http, true).await
+}
+
+async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool) -> Report {
     let mut rep = Report::default();
     let (keywords, feeds): (Vec<String>, Vec<(String, String)>) = {
         let c = db.lock().unwrap();
@@ -225,7 +247,7 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
     };
     let rules = nlp::rules(&keywords);
     let mut jobs: Vec<(String, String, &'static str, bool)> = Vec::new(); // (label, url, platform, is_gdelt)
-    for k in &keywords {
+    for k in keywords.iter().filter(|_| !media_only) {
         let q = encode(k);
         jobs.push((format!("Google Actualités « {k} »"), format!("https://news.google.com/rss/search?q={q}%20when%3A7d&hl=fr&gl=FR&ceid=FR:fr"), "presse", false));
         jobs.push((format!("GDELT « {k} »"), format!("https://api.gdeltproject.org/api/v2/doc/doc?query=%22{q}%22&mode=artlist&maxrecords=50&timespan=7d&format=json"), "presse", true));
@@ -277,7 +299,9 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
             tokio::time::sleep(std::time::Duration::from_secs(5)).await; // GDELT asks for one request per 5 s
         }
     }
-    connectors(db, http, &keywords, &rules, &mut rep).await;
+    if !media_only {
+        connectors(db, http, &keywords, &rules, &mut rep).await;
+    }
     let ignore: HashSet<String> = keywords.iter().flat_map(|k| nlp::tokens(k)).collect();
     crate::embed::fill_missing(db).await;
     {
@@ -289,7 +313,10 @@ pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
     rep.alerts = al.alerts;
     rep.errors.extend(al.errors);
     let c = db.lock().unwrap();
-    db::audit(&c, "système", "collecte", &format!("{} lues, {} nouvelles, {} hors sujet écartées, {} regroupées, {} erreurs", rep.fetched, rep.added, rep.filtered, rep.grouped, rep.errors.len()));
+    if media_only && rep.added == 0 {
+        return rep;
+    }
+    db::audit(&c, "système", if media_only { "collecte médias" } else { "collecte" }, &format!("{} lues, {} nouvelles, {} hors sujet écartées, {} regroupées, {} erreurs", rep.fetched, rep.added, rep.filtered, rep.grouped, rep.errors.len()));
     rep
 }
 
