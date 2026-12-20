@@ -471,7 +471,32 @@ async fn facets(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) ->
     };
     let list = |k: &'static str| move |v: &Value| v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
     let one = |k: &'static str| move |v: &Value| v[k].as_str().map(|x| vec![x.to_string()]).unwrap_or_default();
+    let hours = q.hours.unwrap_or(48).clamp(1, 336);
+    let bucket: i64 = if hours <= 48 { 3600 } else if hours <= 168 { 6 * 3600 } else { 86400 };
+    let now = db::now();
+    let first = (since / bucket) * bucket;
+    let n = ((now - first) / bucket + 1) as usize;
+    let mut series: Vec<(i64, i64, i64)> = (0..n).map(|i| (first + i as i64 * bucket, 0, 0)).collect();
+    for v in rows.iter().filter(|v| row_matches(v, &q, "")) {
+        let t = v["published"].as_i64().unwrap_or(0);
+        if t >= first {
+            if let Some(b) = series.get_mut(((t - first) / bucket) as usize) {
+                if v["foreign"] == true { b.2 += 1 } else { b.1 += 1 }
+            }
+        }
+    }
+    // Theme x region heat map under the current filters (themes and regions of the matching posts).
+    let mut cross: std::collections::HashMap<(String, String), i64> = Default::default();
+    for v in rows.iter().filter(|v| row_matches(v, &q, "")) {
+        let r = v["region"].as_str().unwrap_or("Non précisée").to_string();
+        for t in v["themes"].as_array().into_iter().flatten().filter_map(|t| t.as_str()) {
+            *cross.entry((t.to_string(), r.clone())).or_default() += 1;
+        }
+    }
+    let cross: Vec<Value> = cross.into_iter().map(|((t, r), n)| json!({ "t": t, "r": r, "n": n })).collect();
+    let unclassified = rows.iter().filter(|v| row_matches(v, &q, "") && v["themes"].as_array().map_or(true, |a| a.is_empty())).count();
     Ok(Json(json!({
+        "hourly": series.into_iter().map(|(t, l, f)| json!({ "t": t, "local": l, "foreign": f })).collect::<Vec<_>>(), "bucket": bucket, "cross": cross, "unclassified": unclassified,
         "themes": tally("theme", &list("themes")),
         "countries": tally("country", &list("countries")),
         "regions": tally("region", &one("region")),
