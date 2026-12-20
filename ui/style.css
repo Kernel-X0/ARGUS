@@ -413,3 +413,14 @@ body.on-dash .ticker{display:flex}
 .wh-média,.wh-inconnu{color:var(--dim);font-style:italic}
 .dim.small{font-size:12px;color:var(--dim)}
 #map .rn .rv{font:700 34px "Chakra Petch",var(--mono);stroke:inherit;stroke-width:inherit}
+.health a{display:block;margin-top:6px;color:var(--amber,#ffb020);font-size:12px;text-decoration:none}.health a:hover{text-decoration:underline}
+
+/* ---------- learning page */
+.learnhead{padding:18px 20px;margin-bottom:14px}.learnhead .lead{max-width:78ch;line-height:1.55;color:var(--fg)}
+.lrbars{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:14px 0}.lrb{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}.lrb b{font-family:var(--mono)}
+.lrmetrics{display:flex;gap:30px;flex-wrap:wrap;margin:10px 0 14px}.lrmetrics div{display:flex;flex-direction:column}.lrmetrics b{font:600 22px var(--mono)}.lrmetrics span{font-size:11px;color:var(--dim);max-width:170px}
+#v-learn .sb-panel{padding:16px 20px}
+.badge.ml{margin-right:6px;font-family:var(--mono)}.badge.ml.hi{color:var(--red);border-color:var(--red)}.badge.ml.mid{color:var(--amber,#ffb020)}.badge.ml.lo{color:var(--green)}
+.mlline{display:flex;justify-content:space-between;align-items:center;margin:12px 0 2px}
+@media(max-width:700px){.lrbars{grid-template-columns:1fr}}
+.item>span,.item>a{min-width:0;overflow-wrap:anywhere}.item small.note{display:inline-block;max-width:100%}

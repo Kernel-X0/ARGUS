@@ -170,9 +170,14 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
     let prev24: i64 = c.query_row("SELECT COUNT(*) FROM posts WHERE published>=?1 AND published<?2", params![now - 2 * span, now - span], |r| r.get(0)).unwrap_or(0);
     // A narrative with no place named still has an origin: where the outlets that carry it are based.
     let outlets = load_outlets(&c);
+    let model = crate::classifier::load(&c).filter(crate::classifier::usable);
+    let ml = model.as_ref().map(|m| crate::classifier::score_narratives(&c, m, 0)).unwrap_or_default();
     let list: Vec<Value> = list
         .into_iter()
         .map(|mut n| {
+            if model.is_some() {
+                n["ml"] = json!(ml.get(&n["id"].as_i64().unwrap_or(0)));
+            }
             if n["region"].is_null() {
                 let id = n["id"].as_i64().unwrap_or(0);
                 let rows: Vec<(String, String)> = c
@@ -232,6 +237,7 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
     let wire_total: i64 = c.query_row("SELECT COUNT(*) FROM wire WHERE published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
     let wire_placed: i64 = c.query_row("SELECT COUNT(*) FROM wire WHERE region IS NOT NULL AND published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
     Ok(Json(json!({
+        "feeds_down": c.prepare("SELECT label,last_ok,error FROM feed_status WHERE fails>=3 ORDER BY label").and_then(|mut st| st.query_map([], |r| Ok(json!({ "label": r.get::<_, String>(0)?, "last_ok": r.get::<_, Option<i64>>(1)?, "error": r.get::<_, Option<String>>(2)? }))).map(|r| r.flatten().collect::<Vec<Value>>())).unwrap_or_default(),
         "wire": { "hourly": w_hourly, "daily": w_daily, "total": wire_total, "placed": wire_placed, "towns": towns },
         "kpi": { "posts24": posts24, "prev24": prev24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
         "grouping": if crate::embed::get().is_some() { "embeddings" } else { "lexical" }, "hourly": hourly, "daily": daily, "regions": regions, "days": days,
@@ -419,13 +425,27 @@ async fn media(State(app): State<Ctx>, h: HeaderMap) -> Res {
     let sources: Vec<Value> = sources.into_iter().map(|mut v| { let name = v["source"].as_str().unwrap_or("").to_string(); let (co, ci, rg) = outlets.get(&name).cloned().unwrap_or_default(); v["country"] = json!(co); v["city"] = json!(ci); v["home_region"] = json!(rg); v }).collect();
     let (yt, tg) = crate::collect::connectors_enabled();
     let feeds: Vec<Value> = c
-        .prepare("SELECT label,platform,last_fetch,ok,items,kept,error FROM feed_status WHERE platform='rss' ORDER BY label")
+        .prepare("SELECT label,platform,last_fetch,ok,items,kept,error,fails,last_ok FROM feed_status WHERE platform='rss' ORDER BY ok, label")
         .and_then(|mut st| {
-            st.query_map([], |r| Ok(json!({ "label": r.get::<_, String>(0)?, "last_fetch": r.get::<_, i64>(2)?, "ok": r.get::<_, i64>(3)? == 1, "items": r.get::<_, i64>(4)?, "kept": r.get::<_, i64>(5)?, "error": r.get::<_, Option<String>>(6)? })))
+            st.query_map([], |r| Ok(json!({ "label": r.get::<_, String>(0)?, "last_fetch": r.get::<_, i64>(2)?, "ok": r.get::<_, i64>(3)? == 1, "items": r.get::<_, i64>(4)?, "kept": r.get::<_, i64>(5)?, "error": r.get::<_, Option<String>>(6)?, "fails": r.get::<_, i64>(7)?, "last_ok": r.get::<_, Option<i64>>(8)? })))
                 .map(|r| r.flatten().collect())
         })
         .unwrap_or_default();
     Ok(Json(json!({ "sources": sources, "feeds": feeds, "now": now, "social": { "youtube": yt, "telegram": tg, "accounts_shown": crate::collect::show_accounts() } })))
+}
+
+async fn classifier_status(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = user_of(&app, &h)?;
+    let c = app.db.lock().unwrap();
+    Ok(Json(crate::classifier::status(&c)))
+}
+
+async fn classifier_train(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let u = need(&app, &h, &["admin", "analyste"])?;
+    let c = app.db.lock().unwrap();
+    let m = crate::classifier::retrain(&c);
+    db::audit(&c, &u.name, "modèle réentraîné", if m.is_some() { "actif" } else { "pas assez d’exemples" });
+    Ok(Json(crate::classifier::status(&c)))
 }
 
 #[derive(Deserialize)]
@@ -661,7 +681,8 @@ async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i
     let label = n["label"].as_str().unwrap_or("").to_string();
     let centre: Option<Vec<f32>> = c.query_row("SELECT emb FROM narratives WHERE id=?1", params![id], |r| r.get::<_, Option<Vec<u8>>>(0)).ok().flatten().and_then(|b| crate::embed::from_blob(&b));
     let suggestions = refutations::suggest(&c, &label, centre.as_deref(), 3);
-    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions })))
+    let ml = crate::classifier::load(&c).filter(crate::classifier::usable).and_then(|m| crate::classifier::score_narratives(&c, &m, 0).get(&id).copied());
+    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions, "ml": ml })))
 }
 
 #[derive(Deserialize)]
@@ -699,6 +720,10 @@ async fn qualify(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>, Json
         return Err(err(StatusCode::NOT_FOUND, "récit introuvable"));
     }
     db::audit(&c, &u.name, "qualification", &format!("récit {id} : {}", status.as_deref().unwrap_or("effacé")));
+    // Each decision teaches the model: refit now (a few hundred vectors, milliseconds).
+    if crate::classifier::retrain(&c).is_some() {
+        db::audit(&c, "système", "modèle réentraîné", &format!("après la qualification du récit {id}"));
+    }
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1211,6 +1236,8 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/media", get(media))
         .route("/api/region", get(region_detail))
         .route("/api/outlets", post(set_outlet))
+        .route("/api/classifier", get(classifier_status))
+        .route("/api/classifier/train", post(classifier_train))
         .route("/api/post/:id/detach", post(detach_post))
         .route("/api/refutations", get(list_refutations).post(add_refutation))
         .route("/api/refutations/:id", delete(del_refutation))

@@ -44,7 +44,7 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
     // Columns added after the first release: embeddings of posts, narratives (centre) and refutations.
-    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''"), ("wire", "places", "TEXT NOT NULL DEFAULT ''"), ("wire", "author", "TEXT NOT NULL DEFAULT ''")] {
+    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''"), ("wire", "places", "TEXT NOT NULL DEFAULT ''"), ("wire", "author", "TEXT NOT NULL DEFAULT ''"), ("feed_status", "fails", "INTEGER NOT NULL DEFAULT 0"), ("feed_status", "last_ok", "INTEGER")] {
         let has: bool = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{t}') WHERE name='{c}'"))?.exists([])?;
         if !has {
             conn.execute(&format!("ALTER TABLE {t} ADD COLUMN {c} {ty}"), [])?;
@@ -98,6 +98,15 @@ fn seed(conn: &Connection) -> anyhow::Result<()> {
             conn.execute("UPDATE posts SET region=?1 WHERE url=?2", params![pl.first().map(|p| p.region), url])?;
         }
         meta_set(conn, "places_v2", "1");
+    }
+    // Outlets with no usable feed or whose site refuses automated clients: followed through the public
+    // Google News index of their domain (titles, summaries and dates only, no page scraping).
+    if meta_get(conn, "seed_media_v2").is_none() {
+        for (name, domain) in [("Cameroon-Tribune", "cameroon-tribune.cm"), ("CRTV", "crtv.cm"), ("Camer.be", "camer.be"), ("CamerounWeb", "camerounweb.com"), ("Cameroun24", "cameroun24.net")] {
+            let url = format!("https://news.google.com/rss/search?q=site:{domain}%20when:3d&hl=fr&gl=FR&ceid=FR:fr");
+            conn.execute("INSERT OR IGNORE INTO sources(name,url,kind) VALUES (?1,?2,'rss')", params![name, url])?;
+        }
+        meta_set(conn, "seed_media_v2", "1");
     }
     if meta_get(conn, "seed_media_v1").is_none() {
         for (name, url) in MEDIA_FEEDS {

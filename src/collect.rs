@@ -221,6 +221,40 @@ pub fn backfill_regions(c: &Connection) -> usize {
     n
 }
 
+/// One download with a single retry on a transient failure (timeout, connection, 5xx). A 429 is not retried here.
+async fn fetch(http: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let mut last = String::new();
+    for attempt in 0..2 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        match http.get(url).send().await {
+            Ok(r) if r.status().is_success() => return r.bytes().await.map(|b| b.to_vec()).map_err(|e| e.without_url().to_string()),
+            Ok(r) if r.status().as_u16() == 429 || r.status().is_client_error() => return Err(format!("HTTP {}", r.status())),
+            Ok(r) => last = format!("HTTP {}", r.status()),
+            Err(e) => last = e.without_url().to_string(),
+        }
+    }
+    Err(last)
+}
+
+/// Seconds a failing feed must still wait before the next attempt: 5 min doubling per failure after the third
+/// (cap 2 h); a feed refused with HTTP 429 waits 20 min per failure.
+fn backoff_left(c: &Connection, label: &str, gdelt: bool) -> i64 {
+    let Ok((fails, last, err)) = c.query_row("SELECT fails,last_fetch,error FROM feed_status WHERE label=?1", params![label], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?))) else { return 0 };
+    let wait = if fails == 0 {
+        0
+    } else if err.as_deref().map_or(false, |e| e.contains("429")) {
+        (1200 * fails).min(7200)
+    } else if fails >= 3 {
+        (300 * (1i64 << (fails - 3).min(5))).min(7200)
+    } else {
+        0
+    };
+    let _ = gdelt;
+    (last + wait - db::now()).max(0)
+}
+
 pub async fn run_cycle(db: &Mutex<Connection>, http: &reqwest::Client) -> Report {
     cycle(db, http, false).await
 }
@@ -255,23 +289,42 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
     for (name, url) in feeds {
         jobs.push((name, url, "rss", false));
     }
-    for (label, url, platform, gdelt) in jobs {
-        let mut res = http.get(&url).send().await;
-        if gdelt && matches!(&res, Ok(r) if r.status().as_u16() == 429) {
-            // GDELT limits each client to one request per 5 s; wait out a refusal once.
-            tokio::time::sleep(std::time::Duration::from_secs(12)).await;
-            res = http.get(&url).send().await;
+    // Fetch phase: every direct feed in parallel (bounded), GDELT one by one because it allows one request per 5 s.
+    // A feed that keeps failing is skipped for a growing delay instead of being hammered.
+    let (due, skipped): (Vec<_>, Vec<_>) = {
+        let c = db.lock().unwrap();
+        jobs.into_iter().partition(|(label, _, _, gdelt)| backoff_left(&c, label, *gdelt) == 0)
+    };
+    let _ = skipped;
+    let mut results: Vec<(String, &'static str, bool, Result<Vec<u8>, String>)> = Vec::new();
+    let mut set = tokio::task::JoinSet::new();
+    let mut pending = due.iter().filter(|j| !j.3).cloned().collect::<Vec<_>>().into_iter();
+    let mut running = 0;
+    loop {
+        while running < 6 {
+            let Some((label, url, platform, gdelt)) = pending.next() else { break };
+            let http = http.clone();
+            set.spawn(async move { (label, platform, gdelt, fetch(&http, &url).await) });
+            running += 1;
         }
+        match set.join_next().await {
+            Some(Ok(r)) => {
+                running -= 1;
+                results.push(r);
+            }
+            Some(Err(_)) => running -= 1,
+            None => break,
+        }
+    }
+    for (label, url, platform, gdelt) in due.into_iter().filter(|j| j.3) {
+        results.push((label, platform, gdelt, fetch(http, &url).await));
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+    }
+    for (label, platform, gdelt, res) in results {
         let mut failure: Option<String> = None;
         let body = match res {
-            Ok(r) if r.status().is_success() => r.bytes().await.ok(),
-            Ok(r) => {
-                failure = Some(format!("HTTP {}", r.status()));
-                rep.errors.push(format!("{label} : HTTP {}", r.status()));
-                None
-            }
-            Err(e) => {
-                let why = e.without_url().to_string();
+            Ok(b) => Some(b),
+            Err(why) => {
                 rep.errors.push(format!("{label} : {why}"));
                 failure = Some(why);
                 None
@@ -290,14 +343,13 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
             rep.added += a;
             rep.filtered += f;
         }
+        let now = db::now();
         let _ = db.lock().unwrap().execute(
-            "INSERT INTO feed_status(label,platform,last_fetch,ok,items,kept,error) VALUES (?1,?2,?3,?4,?5,?6,?7)
-             ON CONFLICT(label) DO UPDATE SET last_fetch=?3, ok=?4, items=?5, kept=?6, error=?7",
-            params![label, platform, db::now(), failure.is_none() as i64, items as i64, kept as i64, failure],
+            "INSERT INTO feed_status(label,platform,last_fetch,ok,items,kept,error,fails,last_ok) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)
+             ON CONFLICT(label) DO UPDATE SET last_fetch=?3, ok=?4, items=?5, kept=?6, error=?7,
+               fails=CASE WHEN ?4=1 THEN 0 ELSE fails+1 END, last_ok=CASE WHEN ?4=1 THEN ?3 ELSE last_ok END",
+            params![label, platform, now, failure.is_none() as i64, items as i64, kept as i64, failure, failure.is_some() as i64, failure.is_none().then_some(now)],
         );
-        if gdelt {
-            tokio::time::sleep(std::time::Duration::from_secs(5)).await; // GDELT asks for one request per 5 s
-        }
     }
     if !media_only {
         connectors(db, http, &keywords, &rules, &mut rep).await;

@@ -52,7 +52,7 @@ ws.onmessage = m => {
 for (const m of ["Page.enable", "Runtime.enable", "Network.enable"]) await send(m);
 if (process.env.WIDTH) await send("Emulation.setDeviceMetricsOverride", { width: +process.env.WIDTH, height: +(process.env.HEIGHT || 900), deviceScaleFactor: 1, mobile: +process.env.WIDTH < 700 });
 let created = null;
-const nav = async v => { if (process.env.DEBUG) console.log("nav", v, await ev(`JSON.stringify({sy: scrollY, bar: document.querySelector(".bar").getBoundingClientRect().toJSON(), nav: document.querySelector("#nav").getBoundingClientRect().toJSON(), btn: document.querySelector("#nav [data-v=${v}]").getBoundingClientRect().toJSON()})`)); await click(`#nav [data-v="${v}"]`); await waitFor(visible("#v-" + v), 4000); await sleep(350); };
+const nav = async v => { if (process.env.DEBUG) console.log("nav", v, await ev(`JSON.stringify({sy: scrollY, bar: document.querySelector(".bar").getBoundingClientRect().toJSON(), nav: document.querySelector("#nav").getBoundingClientRect().toJSON(), btn: document.querySelector("#nav [data-v=${v}]").getBoundingClientRect().toJSON()})`)); await ev(`document.querySelector("#nav [data-v=${v}]").scrollIntoView({inline:"center",block:"nearest"})`); await sleep(250); await click(`#nav [data-v="${v}"]`); await waitFor(visible("#v-" + v), 4000); await sleep(350); };
 const visible = sel => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getBoundingClientRect().width > 0; })()`;
 
 await step("page de connexion", async () => { await send("Page.navigate", { url: base + "/" }); if (!(await waitFor(visible("#loginForm")))) throw new Error("formulaire absent"); await sleep(700); await shot("01-connexion"); });
@@ -122,6 +122,12 @@ await step("carte : un clic sur une région ouvre son panneau", async () => {
   const txt = await ev(`document.querySelector("#detail").textContent`); if (!txt.includes("Région") && !txt.includes("Region")) throw new Error("ce n'est pas un panneau de région"); await sleep(400); await shot("13-region");
   if (await ev(`document.querySelectorAll("#detail .irow").length`) > 0) { await click("#detail .irow .item-open"); if (!(await waitFor(`document.querySelector("#dback")`))) throw new Error("pas de bouton retour depuis la fiche"); await click("#dback"); if (!(await waitFor(`document.querySelector("#detail h3 .dot")`))) throw new Error("le retour ne revient pas à la région"); }
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+});
+
+await step("apprentissage : progression du modèle et récits à qualifier", async () => {
+  await nav("learn"); if (!(await waitFor(`document.querySelector("#lrstate") && document.querySelector("#lrstate").textContent.length > 3`))) throw new Error("état du modèle absent");
+  const t = await ev(`document.querySelector("#v-learn").textContent`); for (const w of ["Récits qualifiés", "À qualifier en priorité"]) if (!t.includes(w)) throw new Error("rubrique absente : " + w);
+  await shot("14-apprentissage");
 });
 await step("téléchargement du rapport PDF", async () => { const r = await ev(`fetch("/api/report.pdf?days=7").then(async r => [r.status, r.headers.get("content-type"), (await r.arrayBuffer()).byteLength])`); if (r[0] !== 200 || r[1] !== "application/pdf" || r[2] < 1500) throw new Error(JSON.stringify(r)); });
 await step("changement de langue", async () => { await nav("dash"); await click("#lang"); await sleep(400); const t = await ev(`document.querySelector("#nav [data-v=dash]").textContent`); await click("#lang"); await sleep(300); if (!/dashboard/i.test(t)) throw new Error("libellé : " + t); });

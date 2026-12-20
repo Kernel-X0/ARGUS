@@ -30,6 +30,7 @@
     <nav id="nav">
       <button data-v="dash" class="on"><span data-i="n_dash">Tableau de bord</span></button>
       <button data-v="live"><span data-i="n_live">Flux en direct</span></button>
+      <button data-v="learn"><span data-i="n_learn">Apprentissage</span></button>
       <button data-v="search"><span data-i="n_search">Recherche</span></button>
       <button data-v="refs"><span data-i="n_refs">Démentis</span></button>
       <button data-v="reports"><span data-i="n_reports">Rapports</span></button>
@@ -71,6 +72,7 @@
       <div class="layers" id="layers" role="group" aria-label="Couches de la carte">
         <button data-l="nb" class="on" data-i="l_nb">Pays voisins</button><button data-l="city" class="on" data-i="l_city">Villes</button><button data-l="grat" class="on" data-i="l_grid">Grille</button><button data-l="sweep" class="on" data-i="l_sweep">Balayage</button><button data-l="rcol" class="on" data-i="l_rcol">Couleur par région</button><button data-l="light" class="off" data-i="l_light">Fond clair</button></div>
       <div class="unloc" id="unloc"></div>
+      <div class="health" id="health"></div>
       <div class="scale"><span data-i="few">peu</span><i></i><span data-i="many">beaucoup</span></div>
       <div class="tm sb-panel" id="tm">
         <div class="tmh"><span class="sb-title" data-i="tm_t">Machine à remonter le temps</span><span id="tmmode" class="tmmode live">EN DIRECT</span></div>
@@ -111,6 +113,17 @@
         <div class="ph" style="margin-top:18px"><span class="sb-title" data-i="l_social">Réseaux sociaux</span></div><div id="lsocial"></div>
         <div class="ph" style="margin-top:18px"><span class="sb-title" data-i="l_feeds">État des flux RSS</span></div><div id="lfeeds"></div></div>
     </div>
+  </section>
+
+  <section id="v-learn" class="view hidden">
+    <div class="sb-panel learnhead"><div class="ph"><span class="sb-title" data-i="lr_t">Détection apprise de vos décisions</span><span id="lrstate" class="tech off"></span></div>
+      <p class="lead" id="lrlead"></p>
+      <div class="lrbars"><div><div class="lrb"><span data-i="lr_pos">Récits qualifiés faux ou trompeurs (+ démentis)</span><b id="lrpos"></b></div><div class="mb"><i id="lrposb"></i></div></div>
+        <div><div class="lrb"><span data-i="lr_neg">Récits qualifiés vrais</span><b id="lrneg"></b></div><div class="mb"><i id="lrnegb"></i></div></div></div>
+      <div class="lrmetrics" id="lrmetrics"></div>
+      <div class="row"><button class="btn admin-only" id="lrtrain" data-i="lr_train">Réentraîner maintenant</button></div>
+    </div>
+    <div class="sb-panel"><div class="ph"><span class="sb-title" data-i="lr_next">À qualifier en priorité</span></div><p class="note" id="lrnote"></p><div id="lrsug"></div></div>
   </section>
 
   <section id="v-search" class="view hidden">

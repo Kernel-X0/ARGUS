@@ -1,5 +1,6 @@
 mod alerts;
 mod auth;
+mod classifier;
 mod collect;
 mod db;
 mod embed;
