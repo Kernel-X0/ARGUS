@@ -543,6 +543,10 @@ async function loadLearn() {
 
 /* ---------- live wire: every article read from the followed media */
 let LIVE = { seen: new Set(), timer: null, items: [], f: {} };
+const PREV = {};
+function tweenNum(el, to) { const from = +el.textContent || 0; if (from === to) { el.textContent = to; return; } const t0 = performance.now(); el.classList.add("bump"); setTimeout(() => el.classList.remove("bump"), 900); const f = t => { const k = Math.min(1, (t - t0) / 700); el.textContent = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); }
+// Bars, columns and donut arcs are drawn at their previous size, then released to the new one so they glide (CSS transitions).
+function glide(root) { requestAnimationFrame(() => requestAnimationFrame(() => $$("[data-w],[data-s],[data-d]", root).forEach(e => { if (e.dataset.w) e.style.width = e.dataset.w + "%"; if (e.dataset.s) e.style.transform = `scaleY(${e.dataset.s})`; if (e.dataset.d) e.style.strokeDasharray = e.dataset.d; }))); }
 async function loadLive() {
   if (!$("#lsrc").dataset.ready) {
     $("#lsrc").dataset.ready = 1;
@@ -551,14 +555,16 @@ async function loadLive() {
     $("#lq").oninput = () => drawLive();
     $("#lrefresh").onclick = async () => { const b = $("#lrefresh"), t0 = b.textContent; b.disabled = true; b.textContent = T().collecting; try { const r = await api("/api/collect", { method: "POST" }); toast(`${r.fetched} ${L("articles lus", "items read")}, ${r.added} ${L("nouveaux retenus", "new kept")}`); } catch (e) { toast(e.message, "err"); } b.disabled = false; b.textContent = t0; loadLive(true); };
   }
-  clearInterval(LIVE.timer); LIVE.timer = setInterval(() => { if (!$("#v-live").classList.contains("hidden")) loadLive(true); }, 30000);
+  clearInterval(LIVE.timer); clearInterval(LIVE.tick);
+  LIVE.timer = setInterval(async () => { if ($("#v-live").classList.contains("hidden") || LIVE.busy) return; try { const p = await api("/api/pulse"); const sig = `${p.last}|${p.h1}|${p.h24}`; if (LIVE.sig && sig !== LIVE.sig) loadLive(true); LIVE.sig = sig; } catch {} }, 5000);
+  LIVE.tick = setInterval(() => { if (LIVE.at) $("#liveago").textContent = `${L("mis à jour il y a", "updated")} ${Math.round((Date.now() - LIVE.at) / 1000)} s`; }, 1000);
   const p = new URLSearchParams({ hours: $("#lhrs").value, limit: 300 });
   if ($("#lsrc").value) p.set("source", $("#lsrc").value); if ($("#lreg").value) p.set("region", $("#lreg").value); if ($("#lrel").checked) p.set("relevant", "true"); if ($("#limg").checked) p.set("images", "true");
   Object.entries(LIVE.f).forEach(([k, v]) => v && p.set(k, v));
   const fp = new URLSearchParams(p); fp.delete("limit"); fp.delete("images"); fp.delete("relevant");
-  let d, m, fa;
-  try { [d, m, fa] = await Promise.all([api("/api/feed?" + p), api("/api/media"), api("/api/facets?" + fp)]); } catch (e) { if (e.message !== "auth") $("#lfeed").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
-  $("#l1h").textContent = d.last_hour; $("#l24").textContent = d.last_24h;
+  let d, m, fa, pu;
+  try { pu = await api("/api/pulse"); [d, m, fa] = await Promise.all([api("/api/feed?" + p), api("/api/media"), api("/api/facets?" + fp)]); } catch (e) { if (e.message !== "auth") $("#lfeed").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  LIVE.at = Date.now(); LIVE.sig = `${pu.last}|${pu.h1}|${pu.h24}`; tweenNum($("#l1h"), d.last_hour); tweenNum($("#l24"), d.last_24h);
   $("#lsrcn").textContent = m.sources.filter(s => s.n24 > 0).length; $("#lcol").textContent = d.last_collect ? ago(d.last_collect) : "–";
   // outlet list in the filter, keeping the current choice
   const cur = $("#lsrc").value; $("#lsrc").length = 1; m.sources.forEach(s => $("#lsrc").add(new Option(`${s.source} (${s.n7})`, s.source))); $("#lsrc").value = cur;
@@ -596,29 +602,35 @@ function drawViz(fa) {
   $("#vflowl").textContent = `${fa.total} ${L("publications", "posts")} · ${fa.bucket >= 86400 ? L("par jour", "per day") : fa.bucket >= 21600 ? L("par 6 h", "per 6 h") : L("par heure", "per hour")}`;
   $("#vflow").innerHTML = `<svg viewBox="0 0 ${W} ${Ht + 24}" class="vsvg" role="img" aria-label="${L("Publications par thème dans le temps", "Posts by theme over time")}">
     ${[0, .25, .5, .75, 1].map(f => `<line x1="${pl}" x2="${W - 6}" y1="${Y(mx * f)}" y2="${Y(mx * f)}" class="vgrid"/><text x="${pl - 4}" y="${Y(mx * f) + 3}" text-anchor="end" class="vtx">${Math.round(mx * f)}</text>`).join("")}
-    ${layers.map(l => `<path d="${l.path}" fill="${col(l.k, l.ki)}" fill-opacity=".72" stroke="${col(l.k, l.ki)}" stroke-width="1"/>`).join("")}
+    <g class="${LIVE.drawn ? "areaup" : "areain"}">${layers.map(l => `<path d="${l.path}" fill="${col(l.k, l.ki)}" fill-opacity=".72" stroke="${col(l.k, l.ki)}" stroke-width="1"/>`).join("")}</g>
     <path d="${H.map((b, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(b.foreign).toFixed(1)}`).join("")}" fill="none" stroke="var(--amber)" stroke-width="2" stroke-dasharray="5 3"/>
+    <circle cx="${X(n - 1)}" cy="${Y(tot[n - 1])}" r="4" class="livepoint"/><circle cx="${X(n - 1)}" cy="${Y(tot[n - 1])}" r="4" class="livering"/>
     ${H.map((b, i) => `<rect x="${X(i) - step / 2}" y="0" width="${Math.max(2, step)}" height="${Ht}" fill="transparent" class="vhit"><title>${lab(b.t)} : ${tot[i]} ${L("publications", "posts")} (${b.foreign} ${L("étrangères", "foreign")})\n${K.map((k, ki) => fa.stack[i][ki] ? `${k} : ${fa.stack[i][ki]}` : "").filter(Boolean).join("\n")}</title></rect>`).join("")}
     <text x="${pl}" y="${Ht + 16}" class="vtx">${lab(H[0].t)}</text><text x="${W - 6}" y="${Ht + 16}" text-anchor="end" class="vtx">${lab(H[n - 1].t)}</text></svg>
     <div class="vleg">${K.map((k, ki) => `<span><i style="background:${col(k, ki)}"></i>${esc(k)}</span>`).join("")}<span><i class="dash"></i>${L("médias étrangers", "foreign outlets")}</span></div>`;
+  LIVE.drawn = true;
   // donuts: outlet origin and platform
   const donut = (title, parts) => { const T = parts.reduce((a, p) => a + p.n, 0) || 1; let off = 0; const R = 38, C = 2 * Math.PI * R;
-    return `<div class="dn"><svg viewBox="0 0 100 100" class="dsvg"><circle cx="50" cy="50" r="${R}" fill="none" stroke="rgba(var(--line-rgb),.18)" stroke-width="14"/>${parts.map(p => { const len = p.n / T * C, d = `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${p.c}" stroke-width="14" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 50 50)"><title>${esc(p.t)} : ${p.n}</title></circle>`; off += len; return d; }).join("")}<text x="50" y="54" text-anchor="middle" class="dnum">${T === 1 && !parts.some(p => p.n) ? 0 : T}</text></svg>
+    return `<div class="dn"><svg viewBox="0 0 100 100" class="dsvg"><circle cx="50" cy="50" r="${R}" fill="none" stroke="rgba(var(--line-rgb),.18)" stroke-width="14"/>${parts.map(p => { const len = p.n / T * C, d = `<circle cx="50" cy="50" r="${R}" fill="none" stroke="${p.c}" stroke-width="14" style="stroke-dasharray:${PREV["d" + title + p.t] || "0 " + C.toFixed(2)}" data-d="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 50 50)"><title>${esc(p.t)} : ${p.n}</title></circle>`; off += len; PREV["d" + title + p.t] = `${len.toFixed(2)} ${(C - len).toFixed(2)}`; return d; }).join("")}<text x="50" y="54" text-anchor="middle" class="dnum">${T === 1 && !parts.some(p => p.n) ? 0 : T}</text></svg>
       <div><b>${title}</b>${parts.map(p => `<div class="dl"><i style="background:${p.c}"></i>${esc(p.t)} <em>${Math.round(p.n * 100 / T)} %</em></div>`).join("")}</div></div>`; };
   const PC = ["#45d8ff", "#ffb020", "#8a7bff", "#2cf5a0", "#ff3b5c", "#1e9bff"];
   $("#vdon").innerHTML = donut(L("Origine des médias", "Outlet origin"), fa.origin.map(o => ({ t: o.k === "foreign" ? L("étrangers", "foreign") : L("camerounais", "Cameroonian"), n: o.n, c: o.k === "foreign" ? "#ffb020" : "#45d8ff" }))) + donut(L("Plateformes", "Platforms"), fa.platforms.map((p, i) => ({ t: plat(p.k), n: p.n, c: PC[i % PC.length] }))) + donut(L("Pertinence", "Relevance"), [{ t: L("retenues", "kept"), n: LIVE.items.filter(i => i.kept).length, c: "#2cf5a0" }, { t: L("hors filtre", "filtered out"), n: LIVE.items.filter(i => !i.kept).length, c: "#4d5f78" }]);
+  glide($("#vdon"));
   // histogram: hour of the day
   const hm2 = Math.max(1, ...fa.hod), hw = 640 / 24;
   $("#vhod").innerHTML = `<svg viewBox="0 0 640 150" class="vsvg" role="img" aria-label="${L("Publications selon l’heure", "Posts by hour")}">${[0, .5, 1].map(f => `<line x1="0" x2="640" y1="${120 - f * 108}" y2="${120 - f * 108}" class="vgrid"/><text x="2" y="${117 - f * 108}" class="vtx">${Math.round(hm2 * f)}</text>`).join("")}
-    ${fa.hod.map((v, h) => `<rect x="${h * hw + 2}" y="${120 - v / hm2 * 108}" width="${hw - 4}" height="${v / hm2 * 108}" rx="2" fill="${v === hm2 ? "var(--acc)" : "rgba(var(--acc-rgb),.5)"}"><title>${String(h).padStart(2, "0")} h : ${v}</title></rect>${h % 3 === 0 ? `<text x="${h * hw + hw / 2}" y="138" text-anchor="middle" class="vtx">${h} h</text>` : ""}`).join("")}</svg>`;
+    ${fa.hod.map((v, h) => `<rect class="hrect" x="${h * hw + 2}" y="12" width="${hw - 4}" height="108" rx="2" fill="${v === hm2 ? "var(--acc)" : "rgba(var(--acc-rgb),.5)"}" style="transform:scaleY(${PREV["h" + h] || 0})" data-s="${(v / hm2).toFixed(3)}"><title>${String(h).padStart(2, "0")} h : ${v}</title></rect>${h % 3 === 0 ? `<text x="${h * hw + hw / 2}" y="138" text-anchor="middle" class="vtx">${h} h</text>` : ""}`).join("")}</svg>`;
+  fa.hod.forEach((v, h) => PREV["h" + h] = (v / hm2).toFixed(3)); glide($("#vhod"));
   // histogram: busiest outlets
   const sm = Math.max(1, ...fa.sources.map(x => x.n));
-  $("#vsrc").innerHTML = fa.sources.slice(0, 8).map(x => `<button class="cbar tb${LIVE.f.source === x.k ? " on" : ""}" data-sr="${esc(x.k)}"><span>${esc(x.k)}</span><i style="width:${Math.max(4, x.n / sm * 100)}%"></i><b>${x.n}</b></button>`).join("") || `<div class="empty">—</div>`;
+  $("#vsrc").innerHTML = fa.sources.slice(0, 8).map(x => `<button class="cbar tb${LIVE.f.source === x.k ? " on" : ""}" data-sr="${esc(x.k)}"><span>${esc(x.k)}</span><i style="width:${PREV["s" + x.k] || 0}%" data-w="${Math.max(4, x.n / sm * 100)}"></i><b>${x.n}</b></button>`).join("") || `<div class="empty">—</div>`;
+  fa.sources.slice(0, 8).forEach(x => PREV["s" + x.k] = Math.max(4, x.n / sm * 100)); glide($("#vsrc"));
   $$("#vsrc [data-sr]").forEach(b => b.onclick = () => { LIVE.f.source = LIVE.f.source === b.dataset.sr ? "" : b.dataset.sr; loadLive(); });
   // 2. classification: theme bars, click to filter
   const tm = Math.max(1, ...fa.themes.map(t => t.n));
   $("#vclassl").textContent = fa.unclassified ? `${fa.unclassified} ${L("sans thème", "unclassified")}` : "";
-  $("#vclass").innerHTML = fa.themes.length ? fa.themes.map(t => `<button class="cbar tb${LIVE.f.theme === t.k ? " on" : ""}" data-th="${esc(t.k)}"><span>${esc(t.k)}</span><i style="width:${Math.max(4, t.n / tm * 100)}%;background:${THCOL[t.k] || "var(--acc)"}"></i><b>${t.n}</b></button>`).join("") : `<div class="empty">${L("Rien à classer pour ces filtres.", "Nothing to classify for these filters.")}</div>`;
+  $("#vclass").innerHTML = fa.themes.length ? fa.themes.map(t => `<button class="cbar tb${LIVE.f.theme === t.k ? " on" : ""}" data-th="${esc(t.k)}"><span>${esc(t.k)}</span><i style="width:${PREV["t" + t.k] || 0}%;background:${THCOL[t.k] || "var(--acc)"}" data-w="${Math.max(4, t.n / tm * 100)}"></i><b>${t.n}</b></button>`).join("") : `<div class="empty">${L("Rien à classer pour ces filtres.", "Nothing to classify for these filters.")}</div>`;
+  fa.themes.forEach(t => PREV["t" + t.k] = Math.max(4, t.n / tm * 100)); glide($("#vclass"));
   $$("#vclass [data-th]").forEach(b => b.onclick = () => { LIVE.f.theme = LIVE.f.theme === b.dataset.th ? "" : b.dataset.th; loadLive(); });
   // 3. heat map theme x region
   const ths = [...new Set(fa.cross.map(c => c.t))].sort(), rgs = [...new Set(fa.cross.map(c => c.r))].sort(), cm = Math.max(1, ...fa.cross.map(c => c.n)), g = {};

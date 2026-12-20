@@ -951,6 +951,17 @@ fn free_disk(dir: &std::path::Path) -> Option<u64> {
     String::from_utf8_lossy(&out.stdout).lines().nth(1)?.trim().parse().ok()
 }
 
+/// Cheap heartbeat for the live page: changes whenever something new reached the wire, so the page can redraw at once.
+async fn pulse(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = user_of(&app, &h)?;
+    let now = db::now();
+    let c = app.db.lock().unwrap();
+    let (last, n1h, n24h): (Option<i64>, i64, i64) = c
+        .query_row("SELECT MAX(fetched), COALESCE(SUM(published>=?1),0), COALESCE(SUM(published>=?2),0) FROM wire WHERE published>=?2", params![now - 3600, now - 86400], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap_or((None, 0, 0));
+    Ok(Json(json!({ "last": last, "h1": n1h, "h24": n24h, "now": now })))
+}
+
 #[derive(Deserialize)]
 struct IngestItem {
     url: String,
@@ -1872,6 +1883,7 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/region", get(region_detail))
         .route("/api/outlets", post(set_outlet))
         .route("/api/facets", get(facets))
+        .route("/api/pulse", get(pulse))
         .route("/api/system", get(system))
         .route("/api/audit/verify", get(audit_verify))
         .route("/api/backups", get(backups_get).post(backups_make))

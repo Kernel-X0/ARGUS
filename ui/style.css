@@ -506,3 +506,16 @@ button.cbar.tb{width:100%;background:none;border:0;color:var(--fg);cursor:pointe
 .vdon{display:flex;flex-direction:column;gap:14px}.dn{display:flex;align-items:center;gap:16px}.dsvg{width:96px;height:96px;flex:none}.dnum{fill:var(--ink);font:600 15px var(--mono)}
 .dn b{font:600 12.5px var(--display);color:var(--mut)}.dl{display:flex;align-items:center;gap:7px;font-size:13px}.dl i{width:9px;height:9px;border-radius:50%}.dl em{font:normal 11.5px var(--mono);color:var(--dim)}
 @media(max-width:1100px){.vizrow.v3{grid-template-columns:1fr}}
+
+/* ---------- live motion */
+.cbar i,.cbar>i{transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.hrect{transform-box:fill-box;transform-origin:bottom;transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+.dsvg circle{transition:stroke-dasharray .9s cubic-bezier(.2,.8,.2,1)}
+@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}@keyframes fadein{from{opacity:.25}to{opacity:1}}
+.areain{animation:wipe 1.3s ease-out}.areaup{animation:fadein .7s ease-out}
+.livepoint{fill:var(--acc)}.livering{fill:none;stroke:var(--acc);stroke-width:2;transform-box:fill-box;transform-origin:center;animation:ring 1.8s ease-out infinite}
+@keyframes ring{from{transform:scale(1);opacity:.9}to{transform:scale(4.5);opacity:0}}
+.livedot{display:inline-flex;align-items:center;gap:7px;font:600 13px var(--mono);color:var(--green)!important;letter-spacing:.08em}.livedot i{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:blink 1.4s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.bump{animation:bump .9s ease-out}@keyframes bump{30%{color:var(--acc);text-shadow:0 0 14px var(--acc)}}
+@media(prefers-reduced-motion:reduce){.areain,.areaup,.livering,.livedot i,.bump{animation:none}.cbar i,.hrect,.dsvg circle{transition:none}}

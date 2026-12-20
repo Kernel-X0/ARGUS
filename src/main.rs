@@ -31,6 +31,8 @@ const HELP: &str = "ARGUS — veille des récits et rumeurs publics
   argus model install [--db argus.db]            télécharge le modèle d'embeddings (une seule fois)
   argus regroup --yes [--db argus.db]            regroupe de nouveau les récits non qualifiés (après installation du modèle)
   argus alerts [--db argus.db]                   évalue et envoie les alertes en attente (sans collecte)
+  argus backup [--db argus.db] [--dir backups]    sauvegarde chiffrée de la base
+  argus restore FICHIER.bak --db argus.db [--force]  restaure une sauvegarde (serveur arrêté)
   argus collect [--db argus.db] [--show-rejected]  un cycle de collecte puis arrêt (--show-rejected : titres écartés)
 
 Le premier compte doit être créé en ligne de commande ; la double authentification (TOTP) est obligatoire.";
