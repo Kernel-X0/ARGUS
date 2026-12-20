@@ -142,6 +142,66 @@ pub fn relevant(rules: &[KeywordRule], title: &str, summary: &str, strict: bool)
     rules.iter().any(|r| r.topic.iter().all(|t| words.contains(t)) && (!r.country || cameroon))
 }
 
+
+/// Foreign countries named in a text (French and English spellings), canonical French name, Cameroon excluded.
+const COUNTRIES: &[(&str, &str)] = &[
+    ("France", "France"), ("États-Unis", "États-Unis"), ("Etats-Unis", "États-Unis"), ("United States", "États-Unis"), ("Washington", "États-Unis"),
+    ("Royaume-Uni", "Royaume-Uni"), ("United Kingdom", "Royaume-Uni"), ("Britain", "Royaume-Uni"), ("Londres", "Royaume-Uni"), ("London", "Royaume-Uni"),
+    ("Nigeria", "Nigeria"), ("Abuja", "Nigeria"), ("Tchad", "Tchad"), ("Chad", "Tchad"), ("N'Djamena", "Tchad"), ("Centrafrique", "Centrafrique"), ("Central African Republic", "Centrafrique"),
+    ("Gabon", "Gabon"), ("Guinée équatoriale", "Guinée équatoriale"), ("Equatorial Guinea", "Guinée équatoriale"), ("RDC", "RD Congo"), ("RD Congo", "RD Congo"), ("Congo", "Congo"),
+    ("Chine", "Chine"), ("China", "Chine"), ("Pékin", "Chine"), ("Beijing", "Chine"), ("Russie", "Russie"), ("Russia", "Russie"), ("Moscou", "Russie"), ("Moscow", "Russie"),
+    ("Allemagne", "Allemagne"), ("Germany", "Allemagne"), ("Belgique", "Belgique"), ("Belgium", "Belgique"), ("Bruxelles", "Belgique"), ("Canada", "Canada"),
+    ("Israël", "Israël"), ("Israel", "Israël"), ("Maroc", "Maroc"), ("Morocco", "Maroc"), ("Algérie", "Algérie"), ("Algeria", "Algérie"), ("Mali", "Mali"), ("Niger", "Niger"),
+    ("Burkina Faso", "Burkina Faso"), ("Côte d'Ivoire", "Côte d’Ivoire"), ("Ivory Coast", "Côte d’Ivoire"), ("Sénégal", "Sénégal"), ("Senegal", "Sénégal"), ("Turquie", "Turquie"), ("Turkey", "Turquie"),
+    ("Inde", "Inde"), ("India", "Inde"), ("Ukraine", "Ukraine"), ("Iran", "Iran"), ("Italie", "Italie"), ("Italy", "Italie"), ("Espagne", "Espagne"), ("Spain", "Espagne"), ("Suisse", "Suisse"), ("Switzerland", "Suisse"),
+    ("Afrique du Sud", "Afrique du Sud"), ("South Africa", "Afrique du Sud"), ("Brésil", "Brésil"), ("Brazil", "Brésil"), ("Emirats", "Émirats arabes unis"), ("Émirats", "Émirats arabes unis"), ("Dubaï", "Émirats arabes unis"),
+];
+
+pub fn countries(text: &str) -> Vec<&'static str> {
+    let norm = format!(" {} ", strip_accents(&text.to_lowercase()).split(|c: char| !(c.is_alphanumeric() || c == '-')).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+    let mut hits: Vec<(usize, &'static str)> = Vec::new();
+    for (k, c) in COUNTRIES {
+        let key = strip_accents(&k.to_lowercase()).split(|ch: char| !(ch.is_alphanumeric() || ch == '-')).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        if let Some(i) = norm.find(&format!(" {key} ")) {
+            hits.push((i, c));
+        }
+    }
+    hits.sort();
+    let mut out: Vec<&'static str> = Vec::new();
+    for (_, c) in hits {
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// True when the text is about Cameroon: the country itself, the Anglophone crisis, or a known Cameroonian place.
+pub fn mentions_cameroon(text: &str) -> bool {
+    let words: HashSet<String> = raw_tokens(text).into_iter().collect();
+    ["cameroun", "cameroon", "ambazonie", "ambazonia", "anglophone"].iter().any(|m| words.contains(*m)) || !places(text).is_empty()
+}
+
+const THEMES: &[(&str, &[&str])] = &[
+    ("Défense", &["armee", "militaire", "military", "army", "soldat", "soldier", "defense", "defence", "mindef", "bir", "gendarmerie", "forces armees", "etat-major", "armement", "troops"]),
+    ("Sécurité", &["boko haram", "attaque", "attack", "terroriste", "terrorist", "separatiste", "separatist", "secessionniste", "ambazonie", "ambazonia", "attentat", "enlevement", "kidnapping", "securite", "security", "conflit", "conflict", "insecurite"]),
+    ("Politique", &["president", "election", "gouvernement", "government", "ministre", "minister", "assemblee", "parlement", "parti", "biya", "politique", "political", "senat", "opposition", "decret"]),
+    ("Économie", &["economie", "economy", "budget", "banque", "bank", "entreprise", "investissement", "investment", "prix", "finance", "croissance", "commerce", "petrole", "cacao", "cafe", "fcfa"]),
+    ("Santé", &["sante", "health", "hopital", "hospital", "epidemie", "cholera", "covid", "vaccin", "medecin", "paludisme"]),
+    ("Sport", &["football", "can", "lions indomptables", "match", "sport", "fifa", "ballon", "caf", "championnat", "basketball"]),
+    ("Société", &["ecole", "education", "justice", "tribunal", "greve", "universite", "jeunesse", "culture", "religion", "famille", "violence"]),
+    ("Infrastructures et climat", &["route", "pont", "inondation", "flood", "climat", "climate", "barrage", "electricite", "pluie", "glissement", "port", "chemin de fer"]),
+    ("Diplomatie", &["ambassadeur", "ambassador", "cooperation", "sommet", "summit", "onu", "union africaine", "visite officielle", "diplomatie", "traite", "sanctions", "accord"]),
+];
+
+/// Up to three themes of a text, strongest first. Keyword counts, nothing hidden: the rule is the list above.
+pub fn themes(text: &str) -> Vec<&'static str> {
+    let norm = format!(" {} ", strip_accents(&text.to_lowercase()).split(|c: char| !(c.is_alphanumeric() || c == '-')).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
+    let mut scored: Vec<(usize, &'static str)> = THEMES.iter().map(|(t, kws)| (kws.iter().filter(|k| norm.contains(&format!(" {k} "))).count(), *t)).filter(|x| x.0 > 0).collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.into_iter().take(3).map(|x| x.1).collect()
+}
+
 /// Gazetteer: (name as written, region). Region names themselves are listed with kind "region".
 /// Ambiguous words (Bali, Soa, Poli, Campo, Belo...) are left out on purpose: a place that is
 /// sometimes something else would put foreign news on the map.
@@ -308,6 +368,15 @@ mod tests {
         assert!(relevant(&r, "Anglophone crisis: army denies video", "", false));
         // The same text is rejected from an unsearched feed, which must match in full.
         assert!(!relevant(&r, "Dans l'Extrême-Nord, la peur au bord des routes", "", true));
+    }
+
+    #[test]
+    fn foreign_countries_themes_and_cameroon_mentions() {
+        assert_eq!(countries("la Chine et le Nigeria observent"), vec!["Chine", "Nigeria"]);
+        assert!(mentions_cameroon("Fighting in Bamenda as Cameroon troops advance"));
+        assert!(!mentions_cameroon("Football : le match de Lyon reporté"));
+        assert!(themes("Attaque de Boko Haram : l'armée riposte").contains(&"Sécurité"));
+        assert!(themes("L'armée camerounaise reçoit du matériel").contains(&"Défense"));
     }
 
     #[test]

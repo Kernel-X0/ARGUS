@@ -129,6 +129,32 @@ await step("apprentissage : progression du modèle et récits à qualifier", asy
   const t = await ev(`document.querySelector("#v-learn").textContent`); for (const w of ["Récits qualifiés", "À qualifier en priorité"]) if (!t.includes(w)) throw new Error("rubrique absente : " + w);
   await shot("14-apprentissage");
 });
+await step("flux : facettes cliquables et compteurs recalculés", async () => {
+  await nav("live"); if (!(await waitFor(`document.querySelectorAll("#facets .fc").length > 3`))) throw new Error("pas de facettes");
+  const before = await ev(`document.querySelector("#facets .factive b").textContent`);
+  await click('#facets [data-f="theme"]'); await sleep(900);
+  const after = await ev(`document.querySelector("#facets .factive b").textContent`);
+  if (+after >= +before && before !== "0") throw new Error(`le filtre n'a rien réduit (${before} → ${after})`);
+  if (!(await ev(`!!document.querySelector("#facets [data-clear]")`))) throw new Error("filtre actif non affiché");
+  await shot("20-facettes"); await click("#fclear"); await sleep(700);
+});
+await step("regard de l'étranger", async () => { await nav("abroad"); if (!(await waitFor(`document.querySelector("#abtot")?.textContent.length > 0`))) throw new Error("page vide"); await shot("21-etranger"); });
+await step("réglages : saisie, secret jamais réaffiché, ajout d'un modèle d'IA", async () => {
+  await nav("settings"); if (!(await waitFor(`document.querySelectorAll("#setgroups .setgrp").length >= 3`))) throw new Error("groupes absents");
+  await ev(`(() => { const i = document.querySelector('[data-k="SMTP_PASSWORD"]'); i.value = "secret-e2e-xyz"; document.querySelector('[data-g="email"] .stsave').click(); })()`);
+  await sleep(1200);
+  if (!(await waitFor(`document.querySelector('[data-k="SMTP_PASSWORD"]').placeholder.includes("renseigné")`))) throw new Error("le secret n'est pas marqué comme enregistré");
+  if (await ev(`document.documentElement.innerHTML.includes("secret-e2e-xyz")`)) throw new Error("secret réaffiché");
+  await ev(`document.querySelector('[data-k="SMTP_PASSWORD"]').value = ""; (async () => { await fetch("/api/settings", {method:"PUT", headers:{"content-type":"application/json"}, body: JSON.stringify({values:{SMTP_PASSWORD:"__clear__"}})}); })()`);
+  await ev(`document.querySelector("#aipreset").value = "ollama"`); await click("#aiadd"); await sleep(300);
+  if (!(await ev(`!!document.querySelector("#ailist .aip")`))) throw new Error("modèle non ajouté");
+  await shot("22-reglages");
+});
+await step("système : indicateurs, journal intact, sauvegarde chiffrée", async () => {
+  await nav("system"); if (!(await waitFor(`document.querySelectorAll("#sysgrid .syc").length >= 10`))) throw new Error("indicateurs absents");
+  if (!(await waitFor(`document.querySelector("#sysgrid").textContent.includes("chaîne intacte")`))) throw new Error("chaîne du journal non confirmée");
+  await click("#bkmake"); if (!(await waitFor(`document.querySelectorAll("#bklist .frow").length >= 1`))) throw new Error("sauvegarde absente"); await shot("23-systeme");
+});
 await step("téléchargement du rapport PDF", async () => { const r = await ev(`fetch("/api/report.pdf?days=7").then(async r => [r.status, r.headers.get("content-type"), (await r.arrayBuffer()).byteLength])`); if (r[0] !== 200 || r[1] !== "application/pdf" || r[2] < 1500) throw new Error(JSON.stringify(r)); });
 await step("changement de langue", async () => { await nav("dash"); await click("#lang"); await sleep(400); const t = await ev(`document.querySelector("#nav [data-v=dash]").textContent`); await click("#lang"); await sleep(300); if (!/dashboard/i.test(t)) throw new Error("libellé : " + t); });
 await step("déconnexion", async () => { await click("#logout"); if (!(await waitFor(visible("#loginForm")))) throw new Error("retour à la connexion impossible"); });

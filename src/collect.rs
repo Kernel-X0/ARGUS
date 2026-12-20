@@ -18,6 +18,8 @@ pub struct NewPost {
     pub tags: String,
     /// Public signature of the article or public account name; empty unless ARGUS_SHOW_ACCOUNTS is set.
     pub author: String,
+    /// Address of the article's picture, when the feed gives one.
+    pub image: String,
 }
 
 /// Names of authors and accounts are not kept unless the operator opts in (ARGUS_SHOW_ACCOUNTS=1).
@@ -39,11 +41,54 @@ fn encode(q: &str) -> String {
         .collect()
 }
 
+/// The article picture: a media thumbnail or image enclosure first, else the first <img> of the HTML body.
+fn entry_image(media: &[feed_rs::model::MediaObject], links: &[feed_rs::model::Link], html: &str) -> String {
+    let ok = |u: &str| (u.starts_with("https://") || u.starts_with("http://")) && u.len() < 700 && !u.contains("pixel") && !u.contains("1x1") && !u.ends_with(".svg");
+    for m in media {
+        for t in &m.thumbnails {
+            if ok(&t.image.uri) {
+                return t.image.uri.clone();
+            }
+        }
+        for c in &m.content {
+            if let Some(u) = &c.url {
+                if c.content_type.as_ref().map_or(false, |t| t.type_() == "image") && ok(u.as_str()) {
+                    return u.to_string();
+                }
+            }
+        }
+    }
+    for l in links {
+        if l.rel.as_deref() == Some("enclosure") && l.media_type.as_deref().map_or(false, |t| t.starts_with("image/")) && ok(&l.href) {
+            return l.href.clone();
+        }
+    }
+    if let Some(i) = html.find("<img") {
+        let tag = &html[i..html[i..].find('>').map_or(html.len(), |j| i + j)];
+        for key in ["src=\"", "src='"] {
+            if let Some(a) = tag.find(key) {
+                let rest = &tag[a + key.len()..];
+                let q = if key.ends_with('"') { '"' } else { '\'' };
+                if let Some(b) = rest.find(q) {
+                    let u = rest[..b].replace("&amp;", "&");
+                    if ok(&u) {
+                        return u;
+                    }
+                }
+            }
+        }
+    }
+    String::new()
+}
+
 pub fn parse_feed(bytes: &[u8], default_source: &str, platform: &'static str) -> Vec<NewPost> {
     let Ok(feed) = feed_rs::parser::parse(bytes) else { return Vec::new() };
     let mut out = Vec::new();
     for e in feed.entries {
         let Some(url) = e.links.first().map(|l| l.href.clone()) else { continue };
+        let e_media = e.media.clone();
+        let e_links = e.links.clone();
+        let raw_html = e.summary.as_ref().map(|s| s.content.clone()).into_iter().chain(e.content.as_ref().and_then(|c| c.body.clone())).collect::<Vec<_>>().join(" ");
         let raw_title = e.title.map(|t| t.content).unwrap_or_default();
         let title = nlp::strip_html(&raw_title);
         if title.is_empty() {
@@ -65,7 +110,8 @@ pub fn parse_feed(bytes: &[u8], default_source: &str, platform: &'static str) ->
         let published = e.published.or(e.updated).map(|d| d.timestamp()).unwrap_or_else(db::now);
         let tags = e.categories.iter().map(|c| c.label.clone().unwrap_or_else(|| c.term.clone())).filter(|t| !t.trim().is_empty()).take(12).collect::<Vec<_>>().join(", ");
         let author = if show_accounts() { e.authors.iter().map(|a| a.name.trim().to_string()).filter(|n| !n.is_empty()).take(3).collect::<Vec<_>>().join(", ") } else { String::new() };
-        out.push(NewPost { url, title, summary: summary.chars().take(600).collect(), source, platform, published, tags, author });
+        let image = entry_image(&e_media, &e_links, &raw_html);
+        out.push(NewPost { url, title, summary: summary.chars().take(600).collect(), source, platform, published, tags, author, image });
     }
     out
 }
@@ -89,6 +135,7 @@ pub fn parse_gdelt(body: &str) -> Vec<NewPost> {
             published,
             tags: String::new(),
             author: String::new(),
+            image: String::new(),
         });
     }
     out
@@ -96,15 +143,15 @@ pub fn parse_gdelt(body: &str) -> Vec<NewPost> {
 
 /// Public door for the ingestion endpoint: everything is read onto the wire, relevant items become posts.
 pub fn store_pub(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRule]) -> (usize, usize) {
-    store_noting(conn, posts, rules, true, &mut Vec::new())
+    store_noting(conn, posts, rules, true, false, &mut Vec::new())
 }
 
 /// Returns (stored, rejected as off-topic).
 fn store(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRule], strict: bool) -> (usize, usize) {
-    store_noting(conn, posts, rules, strict, &mut Vec::new())
+    store_noting(conn, posts, rules, strict, false, &mut Vec::new())
 }
 
-fn store_noting(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRule], strict: bool, rejected: &mut Vec<String>) -> (usize, usize) {
+fn store_noting(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRule], strict: bool, foreign: bool, rejected: &mut Vec<String>) -> (usize, usize) {
     let now = db::now();
     let oldest = now - 7 * 86_400;
     let (mut added, mut filtered) = (0, 0);
@@ -112,12 +159,17 @@ fn store_noting(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRul
         if p.published < oldest || p.published > now + 3600 {
             continue;
         }
+        // Foreign media are read whole, but only what names Cameroon is kept.
+        let text = format!("{} {}", p.title, p.summary);
+        if foreign && !nlp::mentions_cameroon(&text) {
+            continue;
+        }
         // Everything read is kept on the wire (live page); only relevant items become analysed posts.
         let pl = nlp::places(&format!("{} {}", p.title, p.summary));
         let towns = pl.iter().filter(|x| !x.is_region).map(|x| x.name).collect::<Vec<_>>().join(", ");
         let _ = conn.execute(
-            "INSERT OR IGNORE INTO wire(url,title,source,platform,region,published,fetched,summary,tags,places,author) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-            params![p.url, p.title, p.source, p.platform, pl.first().map(|x| x.region), p.published, now, p.summary, p.tags, towns, p.author],
+            "INSERT OR IGNORE INTO wire(url,title,source,platform,region,published,fetched,summary,tags,places,author,scope,countries,themes,image) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+            params![p.url, p.title, p.source, p.platform, pl.first().map(|x| x.region), p.published, now, p.summary, p.tags, towns, p.author, if foreign { "foreign" } else { "local" }, nlp::countries(&text).join(", "), nlp::themes(&text).join(", "), p.image],
         );
         if !nlp::relevant(rules, &p.title, &p.summary, strict) {
             filtered += 1;
@@ -164,6 +216,7 @@ pub fn parse_youtube(body: &str) -> Vec<NewPost> {
             published,
             tags: String::new(),
             author: String::new(),
+            image: String::new(),
         });
     }
     out
@@ -195,6 +248,7 @@ pub fn parse_telegram(body: &str) -> (Vec<NewPost>, Option<i64>) {
             published: m["date"].as_i64().unwrap_or_else(db::now),
             tags: String::new(),
             author: String::new(),
+            image: String::new(),
         });
     }
     (out, next)
@@ -274,7 +328,7 @@ pub async fn run_media(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
 
 async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool) -> Report {
     let mut rep = Report::default();
-    let (keywords, feeds): (Vec<String>, Vec<(String, String, String)>) = {
+    let (keywords, feeds): (Vec<String>, Vec<(String, String, String, String)>) = {
         let c = db.lock().unwrap();
         backfill_regions(&c);
         let k = c
@@ -282,8 +336,8 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
             .and_then(|mut s| s.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()))
             .unwrap_or_default();
         let f = c
-            .prepare("SELECT name, url, kind FROM sources WHERE active=1")
-            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|r| r.flatten().collect()))
+            .prepare("SELECT name, url, kind, scope FROM sources WHERE active=1")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map(|r| r.flatten().collect()))
             .unwrap_or_default();
         (k, f)
     };
@@ -294,8 +348,12 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
         jobs.push((format!("Google Actualités « {k} »"), format!("https://news.google.com/rss/search?q={q}%20when%3A7d&hl=fr&gl=FR&ceid=FR:fr"), "presse", false));
         jobs.push((format!("GDELT « {k} »"), format!("https://api.gdeltproject.org/api/v2/doc/doc?query=%22{q}%22&mode=artlist&maxrecords=50&timespan=7d&format=json"), "presse", true));
     }
-    for (name, url, kind) in feeds {
-        jobs.push((name, url, if kind == "youtube" { "youtube" } else { "rss" }, false));
+    let mut foreign_labels: HashSet<String> = HashSet::new();
+    for (name, url, kind, scope) in feeds {
+        if scope == "foreign" {
+            foreign_labels.insert(name.clone());
+        }
+        jobs.push((name, url, match kind.as_str() { "youtube" => "youtube", "gnews" => "presse", _ => "rss" }, false));
     }
     // Fetch phase: every direct feed in parallel (bounded), GDELT one by one because it allows one request per 5 s.
     // A feed that keeps failing is skipped for a growing delay instead of being hammered.
@@ -346,7 +404,8 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
             }
             items = posts.len();
             rep.fetched += posts.len();
-            let (a, f) = store_noting(&db.lock().unwrap(), posts, &rules, platform == "rss" || platform == "youtube", &mut rep.rejected);
+            let foreign = foreign_labels.contains(&label);
+            let (a, f) = store_noting(&db.lock().unwrap(), posts, &rules, (platform == "rss" || platform == "youtube") && !foreign, foreign, &mut rep.rejected);
             kept = a;
             rep.added += a;
             rep.filtered += f;

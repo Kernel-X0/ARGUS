@@ -1,5 +1,6 @@
 //! F4 dashboard and F5 search, behind accounts, roles and an audit trail.
 
+use crate::ops;
 use crate::{alerts, auth, collect, db, narrative, refutations, report};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
@@ -19,12 +20,14 @@ pub struct App {
     pub secure_cookie: bool,
     pub no_2fa: bool,
     pub report_dir: std::path::PathBuf,
+    pub backup_dir: std::path::PathBuf,
+    pub started: i64,
     attempts: Mutex<HashMap<String, (u32, Instant)>>,
 }
 
 impl App {
     pub fn new(db: Connection, secure_cookie: bool) -> Self {
-        Self { db: Mutex::new(db), http: collect::client(), secure_cookie, no_2fa: false, report_dir: std::path::PathBuf::from("reports"), attempts: Mutex::new(HashMap::new()) }
+        Self { db: Mutex::new(db), http: collect::client(), secure_cookie, no_2fa: false, report_dir: std::path::PathBuf::from("reports"), backup_dir: std::path::PathBuf::from("backups"), started: db::now(), attempts: Mutex::new(HashMap::new()) }
     }
 }
 
@@ -377,55 +380,106 @@ fn origin(v: &mut Value, towns: &str, outlets: &Outlets) {
     v["where"] = json!({ "label": label, "kind": kind, "country": country, "city": city, "basis": basis });
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct FeedQ {
     source: Option<String>,
     region: Option<String>,
     place: Option<String>,
+    theme: Option<String>,
+    country: Option<String>,
+    /// "local" or "foreign": where the outlet is based
+    origin: Option<String>,
+    platform: Option<String>,
+    images: Option<bool>,
     hours: Option<i64>,
     relevant: Option<bool>,
     limit: Option<i64>,
 }
 
+/// One wire row with everything the filters and facets need.
+fn wire_rows(c: &rusqlite::Connection, since: i64, outlets: &Outlets) -> Vec<Value> {
+    c.prepare(
+        "SELECT w.title,w.url,w.source,w.platform,w.region,w.published,w.fetched,p.id IS NOT NULL,p.narrative_id,w.places,w.author,w.scope,w.countries,w.themes,w.image
+         FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.published>=?1 ORDER BY w.published DESC LIMIT 4000",
+    )
+    .and_then(|mut st| {
+        st.query_map(params![since], |r| {
+            let mut v = json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
+                "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "fetched": r.get::<_, i64>(6)?, "kept": r.get::<_, bool>(7)?, "narrative_id": r.get::<_, Option<i64>>(8)?,
+                "author": r.get::<_, String>(10)?, "scope": r.get::<_, String>(11)?,
+                "countries": r.get::<_, String>(12)?.split(", ").filter(|x| !x.is_empty()).map(String::from).collect::<Vec<_>>(),
+                "themes": r.get::<_, String>(13)?.split(", ").filter(|x| !x.is_empty()).map(String::from).collect::<Vec<_>>(),
+                "image": r.get::<_, String>(14)? });
+            let towns = r.get::<_, String>(9)?;
+            origin(&mut v, &towns, outlets);
+            // Foreign = the outlet is based abroad; when unknown, a source read as foreign media.
+            // A web-address country (".be") is only a hint: it never makes a Cameroonian portal "foreign" by itself.
+            let country = v["where"]["country"].as_str().unwrap_or("").to_string();
+            let declared = v["where"]["basis"] == "déclaré";
+            v["foreign"] = json!(if declared { country != "Cameroun" } else { v["scope"] == "foreign" && country != "Cameroun" || (v["scope"] == "foreign" && country.is_empty()) });
+            Ok(v)
+        })
+        .map(|r| r.flatten().collect())
+    })
+    .unwrap_or_default()
+}
+
+fn row_matches(v: &Value, q: &FeedQ, skip: &str) -> bool {
+    let has = |k: &str, want: &str| v[k].as_array().map_or(false, |a| a.iter().any(|x| x == want));
+    let eq = |k: &str, want: &Option<String>| want.as_deref().filter(|w| !w.is_empty()).map_or(true, |w| v[k] == w);
+    (skip == "source" || eq("source", &q.source))
+        && (skip == "region" || eq("region", &q.region))
+        && (skip == "platform" || eq("platform", &q.platform))
+        && (skip == "theme" || q.theme.as_deref().filter(|t| !t.is_empty()).map_or(true, |t| has("themes", t)))
+        && (skip == "country" || q.country.as_deref().filter(|t| !t.is_empty()).map_or(true, |t| has("countries", t)))
+        && (skip == "origin" || match q.origin.as_deref() { Some("foreign") => v["foreign"] == true, Some("local") => v["foreign"] == false, _ => true })
+        && (q.place.as_deref().filter(|p| !p.is_empty()).map_or(true, |p| v["places"].as_array().map_or(false, |a| a.iter().any(|x| x == p))))
+        && (q.relevant != Some(true) || v["kept"] == true)
+        && (q.images != Some(true) || !v["image"].as_str().unwrap_or("").is_empty())
+}
+
 /// The wire: every article read from the followed media, newest first, with the hour it was published.
 async fn feed(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) -> Res {
     let _ = user_of(&app, &h)?;
-    let since = db::now() - q.hours.unwrap_or(48).clamp(1, 336) * 3600;
-    let limit = q.limit.unwrap_or(150).clamp(1, 500);
-    let c = app.db.lock().unwrap();
-    let mut sql = String::from(
-        "SELECT w.title,w.url,w.source,w.platform,w.region,w.published,w.fetched,p.id IS NOT NULL,p.narrative_id,w.places,w.author
-         FROM wire w LEFT JOIN posts p ON p.url=w.url WHERE w.published>=?1",
-    );
-    let mut args: Vec<Sql> = vec![Sql::Integer(since)];
-    for (col, v) in [("source", &q.source), ("region", &q.region)] {
-        if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
-            sql += &format!(" AND w.{col}=?");
-            args.push(Sql::Text(v.to_string()));
-        }
-    }
-    if let Some(pl) = q.place.as_deref().filter(|v| !v.is_empty()) {
-        sql += " AND (', ' || w.places || ', ') LIKE ?";
-        args.push(Sql::Text(format!("%, {pl}, %")));
-    }
-    if q.relevant == Some(true) {
-        sql += " AND p.id IS NOT NULL";
-    }
-    sql += &format!(" ORDER BY w.published DESC LIMIT {limit}");
-    let mut st = c.prepare(&sql).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
-    let items: Vec<Value> = st
-        .query_map(params_from_iter(args), |r| {
-            Ok(json!({ "title": r.get::<_, String>(0)?, "url": r.get::<_, String>(1)?, "source": r.get::<_, String>(2)?, "platform": r.get::<_, String>(3)?,
-                       "region": r.get::<_, Option<String>>(4)?, "published": r.get::<_, i64>(5)?, "fetched": r.get::<_, i64>(6)?, "kept": r.get::<_, bool>(7)?, "narrative_id": r.get::<_, Option<i64>>(8)?, "_p": r.get::<_, String>(9)?, "author": r.get::<_, String>(10)? }))
-        })
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
-        .flatten()
-        .collect();
-    let outlets = load_outlets(&c);
-    let items: Vec<Value> = items.into_iter().map(|mut v| { let t = v["_p"].as_str().unwrap_or("").to_string(); v.as_object_mut().map(|o| o.remove("_p")); origin(&mut v, &t, &outlets); v }).collect();
     let now = db::now();
+    let since = now - q.hours.unwrap_or(48).clamp(1, 336) * 3600;
+    let limit = q.limit.unwrap_or(150).clamp(1, 500) as usize;
+    let c = app.db.lock().unwrap();
+    let outlets = load_outlets(&c);
+    let items: Vec<Value> = wire_rows(&c, since, &outlets).into_iter().filter(|v| row_matches(v, &q, "")).take(limit).map(|mut v| { let has = !v["image"].as_str().unwrap_or("").is_empty(); v["image"] = json!(has); v }).collect();
     let count = |secs: i64| -> i64 { c.query_row("SELECT COUNT(*) FROM wire WHERE published>=?1", params![now - secs], |r| r.get(0)).unwrap_or(0) };
     Ok(Json(json!({ "items": items, "now": now, "last_hour": count(3600), "last_24h": count(86400), "last_collect": c.query_row("SELECT MAX(fetched) FROM wire", [], |r| r.get::<_, Option<i64>>(0)).ok().flatten() })))
+}
+
+/// Facets with live counts: each dimension is counted under all the other active filters, so a click always
+/// shows what it would leave.
+async fn facets(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let since = db::now() - q.hours.unwrap_or(48).clamp(1, 336) * 3600;
+    let c = app.db.lock().unwrap();
+    let rows = wire_rows(&c, since, &load_outlets(&c));
+    let tally = |dim: &str, key: &dyn Fn(&Value) -> Vec<String>| -> Vec<Value> {
+        let mut m: std::collections::HashMap<String, i64> = Default::default();
+        for v in rows.iter().filter(|v| row_matches(v, &q, dim)) {
+            for k in key(v) {
+                *m.entry(k).or_default() += 1;
+            }
+        }
+        let mut l: Vec<(String, i64)> = m.into_iter().collect();
+        l.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        l.into_iter().take(14).map(|(k, n)| json!({ "k": k, "n": n })).collect()
+    };
+    let list = |k: &'static str| move |v: &Value| v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let one = |k: &'static str| move |v: &Value| v[k].as_str().map(|x| vec![x.to_string()]).unwrap_or_default();
+    Ok(Json(json!({
+        "themes": tally("theme", &list("themes")),
+        "countries": tally("country", &list("countries")),
+        "regions": tally("region", &one("region")),
+        "sources": tally("source", &one("source")),
+        "platforms": tally("platform", &one("platform")),
+        "origin": tally("origin", &|v: &Value| vec![if v["foreign"] == true { "foreign".to_string() } else { "local".to_string() }]),
+        "total": rows.iter().filter(|v| row_matches(v, &q, "")).count(),
+    })))
 }
 
 /// Per outlet: how much it published, when it last did, and the health of its feed.
@@ -715,6 +769,134 @@ async fn ai_item(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<AiItem>) ->
     Ok(Json(ai_note(&c, "item", &b.url)))
 }
 
+/// Serves an article picture through ARGUS: only addresses already stored on the wire, real image formats only.
+async fn img(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<ItemQ>) -> Result<axum::response::Response, (StatusCode, Json<Value>)> {
+    let _ = user_of(&app, &h)?;
+    let image: String = {
+        let c = app.db.lock().unwrap();
+        c.query_row("SELECT image FROM wire WHERE url=?1 AND image<>''", params![q.url], |r| r.get(0)).map_err(|_| err(StatusCode::NOT_FOUND, "pas d’image"))?
+    };
+    let (mime, bytes) = crate::images::load(&app.http, &image).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+    Ok(axum::response::Response::builder()
+        .header("content-type", mime)
+        .header("cache-control", "private, max-age=86400")
+        .header("x-content-type-options", "nosniff")
+        .header("content-security-policy", "default-src 'none'; sandbox")
+        .body(axum::body::Body::from(bytes))
+        .unwrap())
+}
+
+/// Vision model: describes the picture of an article, with a caution that it is not proof of authenticity.
+async fn ai_image(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<AiItem>) -> Res {
+    let _ = need(&app, &h, &["admin", "analyste"])?;
+    let p = crate::ai::active("vision").ok_or_else(|| err(StatusCode::PRECONDITION_FAILED, "Aucun modèle capable de lire les images : ajoutez-en un dans Réglages › Intelligence artificielle (cochez « Comprend les images »)"))?;
+    let image: String = {
+        let c = app.db.lock().unwrap();
+        c.query_row("SELECT image FROM wire WHERE url=?1 AND image<>''", params![b.url], |r| r.get(0)).map_err(|_| err(StatusCode::NOT_FOUND, "pas d’image"))?
+    };
+    let (mime, bytes) = crate::images::load(&app.http, &image).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+    let prompt = "Décris cette image en français : ce qu'on y voit (personnes, lieu, objets, équipements militaires éventuels, texte lisible), puis propose 5 mots-clés. N'identifie aucune personne par son visage. Indique si l'image semble être une illustration, une capture ou une photographie, et rappelle qu'on ne peut pas prouver son authenticité ni sa date à partir de l'image seule.";
+    let text = crate::ai::complete(&p, crate::ai::SYSTEM, prompt, Some((mime, &bytes[..]))).await.map_err(|e| err(StatusCode::BAD_GATEWAY, &e))?;
+    let c = app.db.lock().unwrap();
+    ai_save(&c, "image", &b.url, &text, &p.name);
+    Ok(Json(ai_note(&c, "image", &b.url)))
+}
+
+/// What foreign media say about Cameroon: counts by country, latest headlines, themes.
+async fn abroad(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<FeedQ>) -> Res {
+    let _ = user_of(&app, &h)?;
+    let days = q.hours.unwrap_or(168).clamp(24, 336);
+    let c = app.db.lock().unwrap();
+    let rows: Vec<Value> = wire_rows(&c, db::now() - days * 3600, &load_outlets(&c)).into_iter().filter(|v| v["foreign"] == true).collect();
+    let mut by_country: std::collections::HashMap<String, (i64, std::collections::HashSet<String>)> = Default::default();
+    let mut themes: std::collections::HashMap<String, i64> = Default::default();
+    for v in &rows {
+        let k = v["where"]["country"].as_str().filter(|s| !s.is_empty()).unwrap_or("Pays non précisé").to_string();
+        let e = by_country.entry(k).or_default();
+        e.0 += 1;
+        e.1.insert(v["source"].as_str().unwrap_or("").to_string());
+        for t in v["themes"].as_array().into_iter().flatten().filter_map(|t| t.as_str()) {
+            *themes.entry(t.to_string()).or_default() += 1;
+        }
+    }
+    let mut countries: Vec<Value> = by_country.into_iter().map(|(k, (n, s))| json!({ "country": k, "n": n, "outlets": s.len() })).collect();
+    countries.sort_by(|a, b| b["n"].as_i64().cmp(&a["n"].as_i64()));
+    let mut th: Vec<(String, i64)> = themes.into_iter().collect();
+    th.sort_by(|a, b| b.1.cmp(&a.1));
+    let latest: Vec<Value> = rows.iter().take(40).map(|v| json!({ "title": v["title"], "url": v["url"], "source": v["source"], "published": v["published"], "country": v["where"]["country"], "themes": v["themes"], "image": !v["image"].as_str().unwrap_or("").is_empty() })).collect();
+    Ok(Json(json!({ "total": rows.len(), "days": days / 24, "countries": countries, "themes": th.into_iter().take(8).map(|(k, n)| json!({ "k": k, "n": n })).collect::<Vec<_>>(), "latest": latest })))
+}
+
+// ---------------------------------------------------------------- operations
+async fn audit_verify(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    let v = ops::verify(&app.db.lock().unwrap());
+    Ok(Json(json!({ "lines": v.lines, "intact": v.broken_at.is_none(), "broken_at": v.broken_at, "head": v.head })))
+}
+
+async fn backups_get(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin"])?;
+    Ok(Json(json!({ "files": ops::list(&app.backup_dir).into_iter().map(|(n, s, t)| json!({ "name": n, "size": s, "ts": t })).collect::<Vec<_>>() })))
+}
+
+async fn backups_make(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let f = ops::backup(&c, &app.backup_dir).map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    db::audit(&c, &u.name, "sauvegarde chiffrée", &f.file_name().unwrap_or_default().to_string_lossy());
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn backup_download(State(app): State<Ctx>, h: HeaderMap, axum::extract::Path(name): axum::extract::Path<String>) -> Result<axum::response::Response, (StatusCode, Json<Value>)> {
+    let u = need(&app, &h, &["admin"])?;
+    // Only a name that the listing itself produced: no path can be smuggled in.
+    if !ops::list(&app.backup_dir).iter().any(|f| f.0 == name) {
+        return Err(err(StatusCode::NOT_FOUND, "sauvegarde introuvable"));
+    }
+    let bytes = std::fs::read(app.backup_dir.join(&name)).map_err(|_| err(StatusCode::NOT_FOUND, "sauvegarde introuvable"))?;
+    db::audit(&app.db.lock().unwrap(), &u.name, "sauvegarde téléchargée", &name);
+    Ok(axum::response::Response::builder().header("content-type", "application/octet-stream").header("content-disposition", format!("attachment; filename=\"{name}\"")).body(axum::body::Body::from(bytes)).unwrap())
+}
+
+/// Health at a glance for the "Système" page.
+async fn system(State(app): State<Ctx>, h: HeaderMap) -> Res {
+    let _ = need(&app, &h, &["admin", "analyste"])?;
+    let now = db::now();
+    let (db_bytes, wire, wire24, posts, narr, last_fetch, img_total, img_hashed, feeds_total, feeds_ok, audit_n) = {
+        let c = app.db.lock().unwrap();
+        let n = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> i64 { c.query_row(sql, p, |r| r.get::<_, Option<i64>>(0)).ok().flatten().unwrap_or(0) };
+        (
+            n("SELECT page_count*page_size FROM pragma_page_count(), pragma_page_size()", &[]),
+            n("SELECT COUNT(*) FROM wire", &[]),
+            n("SELECT COUNT(*) FROM wire WHERE published>=?1", &[&(now - 86400)]),
+            n("SELECT COUNT(*) FROM posts", &[]),
+            n("SELECT COUNT(*) FROM narratives", &[]),
+            n("SELECT MAX(fetched) FROM wire", &[]),
+            n("SELECT COUNT(*) FROM images", &[]),
+            n("SELECT COUNT(*) FROM images WHERE phash IS NOT NULL", &[]),
+            n("SELECT COUNT(*) FROM feed_status", &[]),
+            n("SELECT COUNT(*) FROM feed_status WHERE ok=1", &[]),
+            n("SELECT COUNT(*) FROM audit", &[]),
+        )
+    };
+    let free = free_disk(&app.backup_dir);
+    let ai = crate::ai::active("text").map(|p| json!({ "name": p.name, "local": crate::ai::is_local(&p) }));
+    Ok(Json(json!({
+        "uptime_s": now - app.started, "db_bytes": db_bytes, "wire": wire, "wire_24h": wire24, "posts": posts, "narratives": narr,
+        "last_collect_age_s": if last_fetch > 0 { json!(now - last_fetch) } else { Value::Null },
+        "feeds": { "total": feeds_total, "ok": feeds_ok }, "images": { "total": img_total, "hashed": img_hashed }, "audit_lines": audit_n,
+        "embeddings": crate::embed::get().is_some(), "ai": ai, "ai_vision": crate::ai::active("vision").map(|p| p.name),
+        "backup_age_s": ops::latest_age(&app.backup_dir), "backups": ops::list(&app.backup_dir).len(), "disk_free_bytes": free,
+        "version": env!("CARGO_PKG_VERSION"),
+    })))
+}
+
+fn free_disk(dir: &std::path::Path) -> Option<u64> {
+    let d = if dir.exists() { dir.to_path_buf() } else { std::path::PathBuf::from(".") };
+    let out = std::process::Command::new("df").arg("--output=avail").arg("-B1").arg(&d).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().nth(1)?.trim().parse().ok()
+}
+
 #[derive(Deserialize)]
 struct IngestItem {
     url: String,
@@ -761,6 +943,7 @@ async fn ingest(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<IngestBody>)
             published: i.published.unwrap_or(now),
             tags: String::new(),
             author: if collect::show_accounts() { i.author.unwrap_or_default().chars().take(80).collect() } else { String::new() },
+            image: String::new(),
         })
         .collect();
     let received = posts.len();
@@ -972,9 +1155,11 @@ async fn item_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<ItemQ
     let (towns, author): (String, String) = c.query_row("SELECT places,author FROM wire WHERE url=?1", params![url], |r| Ok((r.get(0)?, r.get(1)?))).unwrap_or_default();
     let all_places: Vec<Value> = crate::nlp::places(&text).iter().map(|p| json!({ "name": p.name, "region": p.region, "is_region": p.is_region })).collect();
     let outlets = load_outlets(&c);
+    let (image, scope, countries, themes): (String, String, String, String) = c.query_row("SELECT image,scope,countries,themes FROM wire WHERE url=?1", params![url], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap_or_default();
+    let same_img: Vec<Value> = if image.is_empty() { Vec::new() } else { crate::images::same_picture(&c, &image, &url).into_iter().map(|(u, t, so, pb, d)| json!({ "url": u, "title": t, "source": so, "published": pb, "distance": d })).collect() };
     let mut origin_v = json!({ "region": region, "source": source, "url": url });
     origin(&mut origin_v, &towns, &outlets);
-    Ok(Json(json!({ "ai": ai_note(&c, "item", &url), "ai_ready": crate::ai::active("text").is_some(), "author": author, "accounts_shown": crate::collect::show_accounts(), "all_places": all_places, "where": origin_v["where"],
+    Ok(Json(json!({ "has_image": !image.is_empty(), "same_image": same_img, "ai_image": ai_note(&c, "image", &url), "vision_ready": crate::ai::active("vision").is_some(), "scope": scope, "countries": countries.split(", ").filter(|x| !x.is_empty()).collect::<Vec<_>>(), "themes": themes.split(", ").filter(|x| !x.is_empty()).collect::<Vec<_>>(), "ai": ai_note(&c, "item", &url), "ai_ready": crate::ai::active("text").is_some(), "author": author, "accounts_shown": crate::collect::show_accounts(), "all_places": all_places, "where": origin_v["where"],
         "title": title, "url": url, "domain": domain, "via_google_news": domain == "news.google.com",
         "source": source, "platform": platform, "tags": tags.split(", ").filter(|t| !t.is_empty()).collect::<Vec<_>>(),
         "published": published, "fetched": fetched, "delay_s": fetched - published, "age_s": now - published,
@@ -1632,6 +1817,14 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/media", get(media))
         .route("/api/region", get(region_detail))
         .route("/api/outlets", post(set_outlet))
+        .route("/api/facets", get(facets))
+        .route("/api/system", get(system))
+        .route("/api/audit/verify", get(audit_verify))
+        .route("/api/backups", get(backups_get).post(backups_make))
+        .route("/api/backups/:name", get(backup_download))
+        .route("/api/img", get(img))
+        .route("/api/abroad", get(abroad))
+        .route("/api/ai/image", post(ai_image))
         .route("/api/ingest", post(ingest))
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/settings/test", post(settings_test))

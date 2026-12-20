@@ -39,6 +39,7 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS narrative_log(id INTEGER PRIMARY KEY, narrative_id INTEGER NOT NULL, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
          CREATE INDEX IF NOT EXISTS narrative_log_n ON narrative_log(narrative_id);
          CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, secret INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE IF NOT EXISTS images(url TEXT PRIMARY KEY, phash INTEGER, ts INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS ai_notes(kind TEXT NOT NULL, ref TEXT NOT NULL, text TEXT NOT NULL, ts INTEGER NOT NULL, provider TEXT NOT NULL, PRIMARY KEY(kind,ref));
          CREATE TABLE IF NOT EXISTS outlets(
             name TEXT PRIMARY KEY, country TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', region TEXT, note TEXT NOT NULL DEFAULT '');
@@ -48,14 +49,16 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
     // Columns added after the first release: embeddings of posts, narratives (centre) and refutations.
-    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''"), ("wire", "places", "TEXT NOT NULL DEFAULT ''"), ("wire", "author", "TEXT NOT NULL DEFAULT ''"), ("feed_status", "fails", "INTEGER NOT NULL DEFAULT 0"), ("feed_status", "last_ok", "INTEGER"), ("refutations", "validated_by", "TEXT"), ("refutations", "validated_at", "INTEGER"), ("recipients", "daily", "INTEGER NOT NULL DEFAULT 0")] {
+    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''"), ("wire", "places", "TEXT NOT NULL DEFAULT ''"), ("wire", "author", "TEXT NOT NULL DEFAULT ''"), ("feed_status", "fails", "INTEGER NOT NULL DEFAULT 0"), ("feed_status", "last_ok", "INTEGER"), ("refutations", "validated_by", "TEXT"), ("refutations", "validated_at", "INTEGER"), ("recipients", "daily", "INTEGER NOT NULL DEFAULT 0"), ("wire", "scope", "TEXT NOT NULL DEFAULT 'local'"), ("wire", "countries", "TEXT NOT NULL DEFAULT ''"), ("wire", "themes", "TEXT NOT NULL DEFAULT ''"), ("wire", "image", "TEXT NOT NULL DEFAULT ''"), ("sources", "scope", "TEXT NOT NULL DEFAULT 'local'"), ("audit", "hash", "TEXT NOT NULL DEFAULT ''")] {
         let has: bool = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{t}') WHERE name='{c}'"))?.exists([])?;
         if !has {
             conn.execute(&format!("ALTER TABLE {t} ADD COLUMN {c} {ty}"), [])?;
         }
     }
     seed(&conn)?;
+    crate::ops::backfill(&conn);
     crate::settings::init(path, &conn);
+    crate::images::init(path);
     Ok(conn)
 }
 
@@ -104,6 +107,38 @@ fn seed(conn: &Connection) -> anyhow::Result<()> {
         }
         meta_set(conn, "places_v2", "1");
     }
+    // Foreign media: what others say about Cameroon. Feeds are read whole but only articles that name Cameroon are kept.
+    if meta_get(conn, "seed_foreign_v1").is_none() {
+        for (name, url, kind) in [
+            ("BBC Afrique", "https://feeds.bbci.co.uk/news/world/africa/rss.xml", "rss"),
+            ("RFI Afrique", "https://www.rfi.fr/fr/afrique/rss", "rss"),
+            ("France 24 Afrique", "https://www.france24.com/fr/afrique/rss", "rss"),
+            ("Jeune Afrique", "https://www.jeuneafrique.com/feed/", "rss"),
+            ("The Africa Report", "https://www.theafricareport.com/feed/", "rss"),
+            ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "rss"),
+            ("Presse étrangère (EN) « Cameroon military »", "https://news.google.com/rss/search?q=Cameroon%20military%20when:3d&hl=en-US&gl=US&ceid=US:en", "gnews"),
+            ("Presse étrangère (EN) « Cameroon army »", "https://news.google.com/rss/search?q=Cameroon%20army%20when:3d&hl=en-GB&gl=GB&ceid=GB:en", "gnews"),
+            ("Presse étrangère (EN) « Cameroon Boko Haram »", "https://news.google.com/rss/search?q=Cameroon%20Boko%20Haram%20when:3d&hl=en-US&gl=US&ceid=US:en", "gnews"),
+            ("Presse étrangère (EN) « Cameroon Anglophone crisis »", "https://news.google.com/rss/search?q=Cameroon%20Anglophone%20crisis%20when:3d&hl=en-US&gl=US&ceid=US:en", "gnews"),
+            ("Presse étrangère (FR) « Cameroun armée »", "https://news.google.com/rss/search?q=Cameroun%20arm%C3%A9e%20when:3d&hl=fr&gl=BE&ceid=BE:fr", "gnews"),
+            ("Presse étrangère (FR) « Cameroun défense »", "https://news.google.com/rss/search?q=Cameroun%20d%C3%A9fense%20when:3d&hl=fr&gl=CH&ceid=CH:fr", "gnews"),
+        ] {
+            conn.execute("INSERT OR IGNORE INTO sources(name,url,kind,scope) VALUES (?1,?2,?3,'foreign')", params![name, url, kind])?;
+        }
+        for (n, c, ci) in [("BBC Afrique", "Royaume-Uni", "Londres"), ("RFI Afrique", "France", "Paris"), ("France 24 Afrique", "France", "Paris"), ("Jeune Afrique", "France", "Paris"), ("The Africa Report", "France", "Paris"), ("Al Jazeera", "Qatar", "Doha")] {
+            conn.execute("INSERT OR IGNORE INTO outlets(name,country,city) VALUES (?1,?2,?3)", params![n, c, ci])?;
+        }
+        meta_set(conn, "seed_foreign_v1", "1");
+    }
+    // Countries and themes of the articles already on the wire.
+    if meta_get(conn, "enrich_v1").is_none() {
+        let rows: Vec<(String, String, String)> = conn.prepare("SELECT url,title,summary FROM wire")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.flatten().collect();
+        for (url, t, su) in rows {
+            let text = format!("{t} {su}");
+            conn.execute("UPDATE wire SET countries=?1, themes=?2 WHERE url=?3", params![crate::nlp::countries(&text).join(", "), crate::nlp::themes(&text).join(", "), url])?;
+        }
+        meta_set(conn, "enrich_v1", "1");
+    }
     // Outlets with no usable feed or whose site refuses automated clients: followed through the public
     // Google News index of their domain (titles, summaries and dates only, no page scraping).
     if meta_get(conn, "seed_media_v2").is_none() {
@@ -131,7 +166,9 @@ fn seed(conn: &Connection) -> anyhow::Result<()> {
 }
 
 pub fn audit(conn: &Connection, user: &str, action: &str, detail: &str) {
-    let _ = conn.execute("INSERT INTO audit(ts,user,action,detail) VALUES (?1,?2,?3,?4)", params![now(), user, action, detail]);
+    let prev: String = conn.query_row("SELECT hash FROM audit ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap_or_default();
+    let ts = now();
+    let _ = conn.execute("INSERT INTO audit(ts,user,action,detail,hash) VALUES (?1,?2,?3,?4,?5)", params![ts, user, action, detail, crate::ops::chain_hash(&prev, ts, user, action, detail)]);
 }
 
 /// Contents are raw for 12 months, qualified narratives are kept (specification, section 7).

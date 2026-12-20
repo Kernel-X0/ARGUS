@@ -6,8 +6,10 @@ mod classifier;
 mod collect;
 mod db;
 mod embed;
+mod images;
 mod narrative;
 mod nlp;
+mod ops;
 mod pdf;
 mod refutations;
 mod settings;
@@ -194,6 +196,35 @@ async fn main() -> anyhow::Result<()> {
                 _ => println!("argus model install | argus model test \"texte A\" \"texte B\" …"),
             }
         }
+        Some("backup") => {
+            let conn = db::open(&dbpath)?;
+            let dir = std::path::PathBuf::from(arg(&args, "--dir").unwrap_or_else(|| "backups".into()));
+            let f = ops::backup(&conn, &dir).map_err(|e| anyhow::anyhow!(e))?;
+            println!("Sauvegarde chiffrée écrite : {}", f.display());
+            println!("Elle ne se déchiffre qu'avec le fichier argus.key placé à côté de la base : conservez-en une copie ailleurs.");
+            return Ok(());
+        }
+        Some("restore") => {
+            // argus restore FICHIER.bak --db data/argus.db [--force]
+            let file = args.get(1).filter(|a| !a.starts_with("--")).ok_or_else(|| anyhow::anyhow!("usage : argus restore FICHIER.bak --db data/argus.db [--force]"))?;
+            let mem = rusqlite::Connection::open_in_memory()?;
+            settings::init(&dbpath, &mem);
+            let plain = ops::open_backup(std::path::Path::new(file)).map_err(|e| anyhow::anyhow!(e))?;
+            let target = std::path::Path::new(&dbpath);
+            if target.exists() {
+                if !args.iter().any(|a| a == "--force") {
+                    anyhow::bail!("{dbpath} existe déjà : arrêtez le serveur puis relancez avec --force (l'ancienne base est conservée en .avant-restauration)");
+                }
+                std::fs::rename(target, format!("{dbpath}.avant-restauration"))?;
+                for ext in ["-wal", "-shm"] {
+                    let _ = std::fs::remove_file(format!("{dbpath}{ext}"));
+                }
+            }
+            std::fs::write(target, plain)?;
+            let conn = db::open(&dbpath)?;
+            println!("Base restaurée ({} lignes de journal, chaîne {}).", conn.query_row("SELECT COUNT(*) FROM audit", [], |r| r.get::<_, i64>(0))?, if ops::verify(&conn).broken_at.is_none() { "intacte" } else { "ROMPUE" });
+            return Ok(());
+        }
         Some("health") => {
             // Used by the container health check: no curl in the image.
             use std::io::{Read as _, Write as _};
@@ -227,6 +258,7 @@ async fn main() -> anyhow::Result<()> {
             let addr = arg(&args, "--addr").unwrap_or_else(|| "127.0.0.1:8080".into());
             let every: u64 = arg(&args, "--every").and_then(|v| v.parse().ok()).unwrap_or(15).max(1);
             let mut app = web::App::new(db::open(&dbpath)?, args.iter().any(|a| a == "--secure-cookie"));
+            app.backup_dir = std::path::Path::new(&dbpath).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("backups");
             app.report_dir = std::path::Path::new(&dbpath).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(std::path::Path::new(".")).join("reports");
             if args.iter().any(|a| a == "--no-2fa") {
                 if !(addr.starts_with("127.") || addr.starts_with("localhost")) {
@@ -250,6 +282,20 @@ async fn main() -> anyhow::Result<()> {
                     let r = if full { collect::run_cycle(&bg.db, &bg.http).await } else { collect::run_media(&bg.db, &bg.http).await };
                     if !full && r.added == 0 {
                         continue;
+                    }
+                    {
+                        let c = bg.db.lock().unwrap();
+                        let dir = bg.backup_dir.clone();
+                        if ops::latest_age(&dir).map_or(true, |a| a > 86_400) {
+                            match ops::backup(&c, &dir) {
+                                Ok(f) => eprintln!("sauvegarde chiffrée : {}", f.display()),
+                                Err(e) => eprintln!("sauvegarde impossible : {e}"),
+                            }
+                        }
+                    }
+                    let hashed = images::hash_pending(&bg.db, &bg.http, 40).await;
+                    if hashed > 0 {
+                        eprintln!("images : {hashed} empreintes calculées");
                     }
                     eprintln!("collecte : {} lues, {} nouvelles, {} regroupées, {} erreurs", r.fetched, r.added, r.grouped, r.errors.len());
                     let daily = {
