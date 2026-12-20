@@ -249,9 +249,32 @@ async fn main() -> anyhow::Result<()> {
                         continue;
                     }
                     eprintln!("collecte : {} lues, {} nouvelles, {} regroupées, {} erreurs", r.fetched, r.added, r.grouped, r.errors.len());
-                    let c = bg.db.lock().unwrap();
-                    if let Some(p) = report::weekly_if_due(&c, &bg.report_dir) {
-                        eprintln!("rapport hebdomadaire écrit : {}", p.display());
+                    let daily = {
+                        let c = bg.db.lock().unwrap();
+                        if let Some(p) = report::weekly_if_due(&c, &bg.report_dir) {
+                            eprintln!("rapport hebdomadaire écrit : {}", p.display());
+                        }
+                        if report::daily_due(&c) { Some((report::build(&c, 1), report::digest_text(&c), alerts::recipients_daily(&c))) } else { None }
+                    };
+                    if let Some((pdf, text, rcpts)) = daily {
+                        let ch = alerts::channels();
+                        let name = format!("argus-quotidien-{}.pdf", chrono::Utc::now().format("%Y%m%d"));
+                        let _ = std::fs::create_dir_all(&bg.report_dir).and_then(|_| std::fs::write(bg.report_dir.join(&name), &pdf));
+                        let mut sent = 0;
+                        for a in &rcpts {
+                            match &ch.smtp {
+                                Some(s) => match alerts::send_email_pdf(s, a, "[ARGUS] Rapport quotidien", &text, &name, pdf.clone()).await {
+                                    Ok(()) => sent += 1,
+                                    Err(e) => eprintln!("rapport quotidien vers {} : {e}", alerts::mask(a)),
+                                },
+                                None => break,
+                            }
+                        }
+                        let c = bg.db.lock().unwrap();
+                        if sent > 0 || rcpts.is_empty() || ch.smtp.is_none() {
+                            report::mark_daily(&c);
+                        }
+                        db::audit(&c, "système", "rapport quotidien", &format!("{name} · {sent} envoi(s)"));
                     }
                 }
             });

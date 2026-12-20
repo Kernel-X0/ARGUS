@@ -145,6 +145,35 @@ pub fn overview(conn: &Connection) -> anyhow::Result<Vec<Value>> {
 
 /// Narratives with at least one post in the last `window` seconds. Risk is always judged on the
 /// last hour against the previous hours, whatever the window shown.
+/// Coordinated relay: at least 3 different outlets publishing a near-identical headline within an hour.
+/// `posts` = (source, published, title). Returns the strongest burst found.
+pub fn coordination(posts: &[(String, i64, String)]) -> Option<serde_json::Value> {
+    let vecs: Vec<_> = posts.iter().map(|p| crate::nlp::vector(&p.2, "", &Default::default())).collect();
+    let mut order: Vec<usize> = (0..posts.len()).collect();
+    order.sort_by_key(|i| posts[*i].1);
+    let mut best: Option<(usize, i64, f32)> = None;
+    for (a, &i) in order.iter().enumerate() {
+        let mut srcs = std::collections::HashSet::new();
+        let (mut last, mut sim_sum, mut k) = (posts[i].1, 0f32, 0f32);
+        srcs.insert(posts[i].0.as_str());
+        for &j in &order[a + 1..] {
+            if posts[j].1 - posts[i].1 > 3600 {
+                break;
+            }
+            let sim = crate::nlp::cosine(&vecs[i], &vecs[j]);
+            if sim >= 0.8 && srcs.insert(posts[j].0.as_str()) {
+                last = posts[j].1;
+                sim_sum += sim;
+                k += 1.0;
+            }
+        }
+        if srcs.len() >= 3 && best.map_or(true, |b| srcs.len() > b.0) {
+            best = Some((srcs.len(), last - posts[i].1, if k > 0.0 { sim_sum / k } else { 1.0 }));
+        }
+    }
+    best.map(|(n, span, sim)| serde_json::json!({ "sources": n, "span_min": (span as f64 / 60.0).round() as i64, "similarity": (sim * 100.0).round() as i64 }))
+}
+
 pub fn overview_window(conn: &Connection, window: i64) -> anyhow::Result<Vec<Value>> {
     let now = db::now();
     let mut daily: HashMap<i64, [i64; 7]> = HashMap::new();
@@ -221,6 +250,22 @@ pub fn overview_window(conn: &Connection, window: i64) -> anyhow::Result<Vec<Val
     }
     out.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
     Ok(out.into_iter().map(|(_, _, v)| v).collect())
+}
+
+#[cfg(test)]
+mod coord_tests {
+    use super::coordination;
+
+    #[test]
+    fn three_outlets_in_an_hour_is_a_burst_but_a_slow_story_is_not() {
+        let t = "Le gouvernement annonce la fermeture de la frontière avec le Tchad dès demain";
+        let burst = vec![("A".to_string(), 1000, t.to_string()), ("B".to_string(), 1300, t.to_string()), ("C".to_string(), 1900, format!("{t} !"))];
+        assert_eq!(coordination(&burst).unwrap()["sources"], 3);
+        let slow = vec![("A".to_string(), 1000, t.to_string()), ("B".to_string(), 90_000, t.to_string()), ("C".to_string(), 190_000, t.to_string())];
+        assert!(coordination(&slow).is_none());
+        let other = vec![("A".to_string(), 1000, t.to_string()), ("B".to_string(), 1100, "Football : le match a été reporté".to_string()), ("C".to_string(), 1200, "Météo : fortes pluies à Douala".to_string())];
+        assert!(coordination(&other).is_none());
+    }
 }
 
 #[cfg(test)]

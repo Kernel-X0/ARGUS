@@ -424,3 +424,9 @@ body.on-dash .ticker{display:flex}
 .mlline{display:flex;justify-content:space-between;align-items:center;margin:12px 0 2px}
 @media(max-width:700px){.lrbars{grid-template-columns:1fr}}
 .item>span,.item>a{min-width:0;overflow-wrap:anywhere}.item small.note{display:inline-block;max-width:100%}
+
+.badge.coord{margin-right:6px;color:var(--amber,#ffb020);border-color:var(--amber,#ffb020);font-family:var(--mono)}
+.note.warn{border-left:3px solid var(--amber,#ffb020);padding:8px 12px;background:rgba(255,176,32,.07);border-radius:0 8px 8px 0;margin:10px 0}
+.relb{font-weight:600}.relb.hi{color:var(--green)}.relb.mid{color:var(--amber,#ffb020)}.relb.lo{color:var(--red)}
+.post .chip{margin-right:6px}
+.ph{flex-wrap:wrap;gap:6px 12px}#achan{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}#achan .tech{white-space:nowrap}

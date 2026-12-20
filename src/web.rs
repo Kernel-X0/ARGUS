@@ -172,9 +172,20 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
     let outlets = load_outlets(&c);
     let model = crate::classifier::load(&c).filter(crate::classifier::usable);
     let ml = model.as_ref().map(|m| crate::classifier::score_narratives(&c, m, 0)).unwrap_or_default();
+    let mut by_n: std::collections::HashMap<i64, Vec<(String, i64, String)>> = Default::default();
+    if let Ok(mut st) = c.prepare("SELECT narrative_id,source,published,title FROM posts WHERE narrative_id IS NOT NULL AND published>=?1") {
+        for (n, so, pb, t) in st.query_map(params![now - 7 * 86400], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?))).into_iter().flatten().flatten() {
+            by_n.entry(n).or_default().push((so, pb, t));
+        }
+    }
     let list: Vec<Value> = list
         .into_iter()
         .map(|mut n| {
+            if let Some(ps) = by_n.get(&n["id"].as_i64().unwrap_or(0)) {
+                if let Some(cd) = narrative::coordination(ps) {
+                    n["coordination"] = cd;
+                }
+            }
             if model.is_some() {
                 n["ml"] = json!(ml.get(&n["id"].as_i64().unwrap_or(0)));
             }
@@ -302,6 +313,19 @@ async fn timeline(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<TlQuery>
 }
 
 
+/// Reliability of each outlet from the narratives analysts qualified: (true narratives + 1) / (qualified + 2),
+/// shown only from 3 qualified narratives on. Returns source -> (score %, false/misleading, true).
+fn reliability(c: &rusqlite::Connection) -> std::collections::HashMap<String, (i64, i64, i64)> {
+    let mut m: std::collections::HashMap<String, (i64, i64)> = Default::default();
+    if let Ok(mut st) = c.prepare("SELECT p.source,n.status,COUNT(DISTINCT n.id) FROM posts p JOIN narratives n ON n.id=p.narrative_id WHERE n.status IN ('vrai','faux','trompeur') GROUP BY p.source,n.status") {
+        for (so, stt, k) in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))).into_iter().flatten().flatten() {
+            let e = m.entry(so).or_default();
+            if stt == "vrai" { e.1 += k } else { e.0 += k }
+        }
+    }
+    m.into_iter().filter(|(_, (f, t))| f + t >= 3).map(|(s, (f, t))| (s, ((t + 1) * 100 / (f + t + 2), f, t))).collect()
+}
+
 type Outlets = std::collections::HashMap<String, (String, String, Option<String>)>;
 
 fn load_outlets(c: &rusqlite::Connection) -> Outlets {
@@ -422,7 +446,8 @@ async fn media(State(app): State<Ctx>, h: HeaderMap) -> Res {
         })
         .unwrap_or_default();
     let outlets = load_outlets(&c);
-    let sources: Vec<Value> = sources.into_iter().map(|mut v| { let name = v["source"].as_str().unwrap_or("").to_string(); let (co, ci, rg) = outlets.get(&name).cloned().unwrap_or_default(); v["country"] = json!(co); v["city"] = json!(ci); v["home_region"] = json!(rg); v }).collect();
+    let rel = reliability(&c);
+    let sources: Vec<Value> = sources.into_iter().map(|mut v| { let name = v["source"].as_str().unwrap_or("").to_string(); v["reliability"] = rel.get(&name).map(|r| json!({ "score": r.0, "false": r.1, "true": r.2 })).unwrap_or(Value::Null); let (co, ci, rg) = outlets.get(&name).cloned().unwrap_or_default(); v["country"] = json!(co); v["city"] = json!(ci); v["home_region"] = json!(rg); v }).collect();
     let (yt, tg) = crate::collect::connectors_enabled();
     let feeds: Vec<Value> = c
         .prepare("SELECT label,platform,last_fetch,ok,items,kept,error,fails,last_ok FROM feed_status WHERE platform='rss' ORDER BY ok, label")
@@ -432,6 +457,70 @@ async fn media(State(app): State<Ctx>, h: HeaderMap) -> Res {
         })
         .unwrap_or_default();
     Ok(Json(json!({ "sources": sources, "feeds": feeds, "now": now, "social": { "youtube": yt, "telegram": tg, "accounts_shown": crate::collect::show_accounts() } })))
+}
+
+#[derive(Deserialize)]
+struct IngestItem {
+    url: String,
+    title: String,
+    summary: Option<String>,
+    source: String,
+    platform: Option<String>,
+    published: Option<i64>,
+    author: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct IngestBody {
+    items: Vec<IngestItem>,
+}
+
+/// Entry door for posts collected elsewhere (a data provider, an automation, a licensed X or Facebook feed):
+/// `POST /api/ingest` with `Authorization: Bearer $ARGUS_INGEST_TOKEN`. Items go through the same relevance
+/// filter, wire and grouping as everything else.
+async fn ingest(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<IngestBody>) -> Res {
+    use sha2::{Digest, Sha256};
+    let token = std::env::var("ARGUS_INGEST_TOKEN").ok().map(|t| t.trim().to_string()).filter(|t| t.len() >= 16);
+    let Some(token) = token else { return Err(err(StatusCode::SERVICE_UNAVAILABLE, "entrée désactivée : définir ARGUS_INGEST_TOKEN (16 caractères au moins)")) };
+    let given = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    // Compare digests so the comparison time does not depend on how many leading characters match.
+    let (a, z) = (Sha256::digest(given.as_bytes()), Sha256::digest(token.as_bytes()));
+    if a.iter().zip(z.iter()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) != 0 {
+        return Err(err(StatusCode::UNAUTHORIZED, "jeton invalide"));
+    }
+    if b.items.is_empty() || b.items.len() > 200 {
+        return Err(err(StatusCode::BAD_REQUEST, "1 à 200 éléments par envoi"));
+    }
+    let now = db::now();
+    let posts: Vec<collect::NewPost> = b
+        .items
+        .into_iter()
+        .filter(|i| (i.url.starts_with("https://") || i.url.starts_with("http://")) && i.url.len() <= 600 && !i.title.trim().is_empty())
+        .map(|i| collect::NewPost {
+            url: i.url,
+            title: crate::nlp::strip_html(&i.title).chars().take(300).collect(),
+            summary: crate::nlp::strip_html(&i.summary.unwrap_or_default()).chars().take(600).collect(),
+            source: i.source.trim().chars().take(80).collect(),
+            platform: match i.platform.as_deref() { Some("x") => "x", Some("facebook") => "facebook", Some("telegram") => "telegram", Some("youtube") => "youtube", Some("rss") => "rss", _ => "presse" },
+            published: i.published.unwrap_or(now),
+            tags: String::new(),
+            author: if collect::show_accounts() { i.author.unwrap_or_default().chars().take(80).collect() } else { String::new() },
+        })
+        .collect();
+    let received = posts.len();
+    let (keywords, rules): (Vec<String>, _) = {
+        let c = app.db.lock().unwrap();
+        let k: Vec<String> = c.prepare("SELECT term FROM keywords WHERE active=1").and_then(|mut st| st.query_map([], |r| r.get(0)).map(|r| r.flatten().collect())).unwrap_or_default();
+        let r = crate::nlp::rules(&k);
+        (k, r)
+    };
+    let _ = keywords;
+    let (kept, filtered) = collect::store_pub(&app.db.lock().unwrap(), posts, &rules);
+    {
+        let c = app.db.lock().unwrap();
+        db::audit(&c, "ingestion", "envoi reçu", &format!("{received} éléments, {kept} retenus"));
+    }
+    Ok(Json(json!({ "received": received, "kept": kept, "filtered": filtered })))
 }
 
 async fn classifier_status(State(app): State<Ctx>, h: HeaderMap) -> Res {
@@ -638,7 +727,7 @@ async fn item_detail(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<ItemQ
         "matched_keywords": matched, "tracked_keywords": terms.len(),
         "region": region, "region_why": region_why,
         "narrative": narrative, "twins": twins,
-        "outlet": { "n24": n24, "n7": n7, "kept7": kept7, "last": last, "prev": prev, "next": next, "feed_ok": feed.as_ref().map(|f| f.1 == 1), "feed_last": feed.as_ref().map(|f| f.0), "feed_error": feed.and_then(|f| f.2) },
+        "outlet": { "reliability": reliability(&c).get(&source).map(|r| json!({ "score": r.0, "false": r.1, "true": r.2 })), "n24": n24, "n7": n7, "kept7": kept7, "last": last, "prev": prev, "next": next, "feed_ok": feed.as_ref().map(|f| f.1 == 1), "feed_last": feed.as_ref().map(|f| f.0), "feed_error": feed.and_then(|f| f.2) },
         "now": now,
     })))
 }
@@ -682,7 +771,12 @@ async fn narrative_detail(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i
     let centre: Option<Vec<f32>> = c.query_row("SELECT emb FROM narratives WHERE id=?1", params![id], |r| r.get::<_, Option<Vec<u8>>>(0)).ok().flatten().and_then(|b| crate::embed::from_blob(&b));
     let suggestions = refutations::suggest(&c, &label, centre.as_deref(), 3);
     let ml = crate::classifier::load(&c).filter(crate::classifier::usable).and_then(|m| crate::classifier::score_narratives(&c, &m, 0).get(&id).copied());
-    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions, "ml": ml })))
+    let log: Vec<Value> = c
+        .prepare("SELECT ts,user,action,detail FROM narrative_log WHERE narrative_id=?1 ORDER BY ts DESC, id DESC LIMIT 100")
+        .and_then(|mut st| st.query_map(params![id], |r| Ok(json!({ "ts": r.get::<_, i64>(0)?, "user": r.get::<_, String>(1)?, "action": r.get::<_, String>(2)?, "detail": r.get::<_, String>(3)? }))).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
+    let coord = narrative::coordination(&posts.iter().map(|p| (p["source"].as_str().unwrap_or("").to_string(), p["published"].as_i64().unwrap_or(0), p["title"].as_str().unwrap_or("").to_string())).collect::<Vec<_>>());
+    Ok(Json(json!({ "narrative": n, "posts": posts, "hourly": hourly, "regions": regions, "suggestions": suggestions, "ml": ml, "log": log, "coordination": coord })))
 }
 
 #[derive(Deserialize)]
@@ -720,6 +814,7 @@ async fn qualify(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>, Json
         return Err(err(StatusCode::NOT_FOUND, "récit introuvable"));
     }
     db::audit(&c, &u.name, "qualification", &format!("récit {id} : {}", status.as_deref().unwrap_or("effacé")));
+    db::nlog(&c, id, &u.name, "qualification", &format!("{}{}", status.as_deref().unwrap_or("effacée"), if note.is_empty() { String::new() } else { format!(" — {note}") }));
     // Each decision teaches the model: refit now (a few hundred vectors, milliseconds).
     if crate::classifier::retrain(&c).is_some() {
         db::audit(&c, "système", "modèle réentraîné", &format!("après la qualification du récit {id}"));
@@ -832,12 +927,19 @@ struct NewSource {
 async fn add_source(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewSource>) -> Res {
     let u = need(&app, &h, &["admin"])?;
     let (name, url) = (b.name.trim(), b.url.trim());
-    if name.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
+    if name.is_empty() || !(url.starts_with("https://") || url.starts_with("http://") || (url.len() == 24 && url.starts_with("UC"))) {
         return Err(err(StatusCode::BAD_REQUEST, "nom et adresse du flux (http/https) requis"));
     }
+    // A YouTube channel (identifier UC… or its /channel/ link) is followed through its public feed, no key needed.
+    let channel = url.split(|c: char| c == '/' || c == '=').find(|p| p.len() == 24 && p.starts_with("UC") && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+    let (kind, url) = match channel {
+        Some(id) if url.contains("youtube.com") || url == id => ("youtube", format!("https://www.youtube.com/feeds/videos.xml?channel_id={id}")),
+        _ if url.contains("youtube.com") => return Err(err(StatusCode::BAD_REQUEST, "lien YouTube non reconnu : utilisez l'identifiant de chaîne (UC…) ou youtube.com/channel/UC…")),
+        _ => ("rss", url.to_string()),
+    };
     let c = app.db.lock().unwrap();
-    let _ = c.execute("INSERT OR IGNORE INTO sources(name,kind,url) VALUES (?1,'rss',?2)", params![name, url]);
-    db::audit(&c, &u.name, "source ajoutée", url);
+    let _ = c.execute("INSERT OR IGNORE INTO sources(name,kind,url) VALUES (?1,?2,?3)", params![name, kind, url]);
+    db::audit(&c, &u.name, "source ajoutée", &url);
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -938,18 +1040,18 @@ async fn alerts_state(State(app): State<Ctx>, h: HeaderMap) -> Res {
     let _ = need(&app, &h, &["admin"])?;
     let ch = alerts::channels();
     let c = app.db.lock().unwrap();
-    let mut st = c.prepare("SELECT id,kind,address,min_level,active FROM recipients ORDER BY kind,address").unwrap();
+    let mut st = c.prepare("SELECT id,kind,address,min_level,active,daily FROM recipients ORDER BY kind,address").unwrap();
     let list: Vec<Value> = st
         .query_map([], |r| {
             Ok(json!({ "id": r.get::<_, i64>(0)?, "kind": r.get::<_, String>(1)?, "address": alerts::mask(&r.get::<_, String>(2)?),
-                       "min_level": r.get::<_, String>(3)?, "active": r.get::<_, i64>(4)? == 1 }))
+                       "min_level": r.get::<_, String>(3)?, "active": r.get::<_, i64>(4)? == 1, "daily": r.get::<_, i64>(5)? == 1 }))
         })
         .unwrap()
         .flatten()
         .collect();
     let mut st = c.prepare("SELECT a.ts,a.rank,n.label FROM alert_log a JOIN narratives n ON n.id=a.narrative_id ORDER BY a.id DESC LIMIT 20").unwrap();
     let recent: Vec<Value> = st.query_map([], |r| Ok(json!({ "ts": r.get::<_, i64>(0)?, "rank": r.get::<_, i64>(1)?, "label": r.get::<_, String>(2)? }))).unwrap().flatten().collect();
-    Ok(Json(json!({ "recipients": list, "recent": recent, "smtp": ch.smtp.is_some(), "sms": ch.sms.is_some(), "levels": alerts::LEVELS })))
+    Ok(Json(json!({ "recipients": list, "recent": recent, "smtp": ch.smtp.is_some(), "sms": ch.sms.is_some(), "telegram": ch.telegram.is_some(), "whatsapp": ch.whatsapp.is_some(), "levels": alerts::LEVELS })))
 }
 
 #[derive(Deserialize)]
@@ -967,6 +1069,10 @@ async fn add_recipient(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewRe
         "email" => return Err(err(StatusCode::BAD_REQUEST, "adresse e-mail invalide")),
         "sms" if alerts::valid_phone(&addr) => {}
         "sms" => return Err(err(StatusCode::BAD_REQUEST, "numéro au format international : +237612345678")),
+        "whatsapp" if alerts::valid_phone(&addr) => {}
+        "whatsapp" => return Err(err(StatusCode::BAD_REQUEST, "numéro WhatsApp au format international : +237612345678")),
+        "telegram" if alerts::valid_chat(&addr) => {}
+        "telegram" => return Err(err(StatusCode::BAD_REQUEST, "identifiant de conversation Telegram : un nombre (ex. -1001234567890) ou @nomducanal")),
         _ => return Err(err(StatusCode::BAD_REQUEST, "type inconnu")),
     }
     if !alerts::LEVELS.contains(&b.min_level.as_str()) {
@@ -976,6 +1082,17 @@ async fn add_recipient(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewRe
     c.execute("INSERT INTO recipients(kind,address,min_level) VALUES (?1,?2,?3)", params![b.kind, addr, b.min_level])
         .map_err(|_| err(StatusCode::CONFLICT, "destinataire déjà enregistré"))?;
     db::audit(&c, &u.name, "destinataire d'alerte ajouté", &format!("{} {}", b.kind, alerts::mask(&addr)));
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn set_daily(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>, Json(b): Json<Active>) -> Res {
+    let u = need(&app, &h, &["admin"])?;
+    let c = app.db.lock().unwrap();
+    let n = c.execute("UPDATE recipients SET daily=?1 WHERE id=?2 AND kind='email'", params![b.active as i64, id]).unwrap_or(0);
+    if n == 0 {
+        return Err(err(StatusCode::BAD_REQUEST, "le rapport quotidien se reçoit par e-mail uniquement"));
+    }
+    db::audit(&c, &u.name, "rapport quotidien", &format!("destinataire {id} : {}", if b.active { "activé" } else { "désactivé" }));
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -996,12 +1113,7 @@ async fn test_recipient(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64
             .map_err(|_| err(StatusCode::NOT_FOUND, "destinataire introuvable"))?
     };
     let ch = alerts::channels();
-    let res = match (kind.as_str(), &ch.smtp, &ch.sms) {
-        ("email", Some(s), _) => alerts::send_email(s, &addr, "[ARGUS] Message de test", "Message de test : la chaîne d'alerte e-mail fonctionne.").await,
-        ("email", None, _) => Err("e-mail non configuré (SMTP_HOST, SMTP_FROM)".to_string()),
-        ("sms", _, Some(s)) => alerts::send_sms(&app.http, s, &addr, "ARGUS: message de test, la chaine d'alerte SMS fonctionne.").await,
-        _ => Err("SMS non configuré (TWILIO_* ou SMS_WEBHOOK_URL)".to_string()),
-    };
+    let res = alerts::deliver(&ch, &app.http, &kind, &addr, "[ARGUS] Message de test", "Message de test : la chaîne d'alerte fonctionne.", "ARGUS: message de test, la chaine d'alerte fonctionne.").await;
     {
         let c = app.db.lock().unwrap();
         db::audit(&c, &u.name, "test d'alerte", &format!("{kind} {} : {}", alerts::mask(&addr), if res.is_ok() { "ok" } else { "échec" }));
@@ -1022,12 +1134,12 @@ async fn list_refutations(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<
     let c = app.db.lock().unwrap();
     let like = format!("%{}%", q.q.unwrap_or_default().trim().replace('%', "").replace('_', ""));
     let mut st = c
-        .prepare("SELECT id,title,body,url,narrative_id,created_by,created FROM refutations WHERE title LIKE ?1 OR body LIKE ?1 ORDER BY created DESC LIMIT 200")
+        .prepare("SELECT id,title,body,url,narrative_id,created_by,created,validated_by,validated_at FROM refutations WHERE title LIKE ?1 OR body LIKE ?1 ORDER BY created DESC LIMIT 200")
         .unwrap();
     let rows: Vec<Value> = st
         .query_map(params![like], |r| {
             Ok(json!({ "id": r.get::<_, i64>(0)?, "title": r.get::<_, String>(1)?, "body": r.get::<_, String>(2)?, "url": r.get::<_, Option<String>>(3)?,
-                       "narrative_id": r.get::<_, Option<i64>>(4)?, "by": r.get::<_, String>(5)?, "created": r.get::<_, i64>(6)? }))
+                       "narrative_id": r.get::<_, Option<i64>>(4)?, "by": r.get::<_, String>(5)?, "created": r.get::<_, i64>(6)?, "validated_by": r.get::<_, Option<String>>(7)?, "validated_at": r.get::<_, Option<i64>>(8)? }))
         })
         .unwrap()
         .flatten()
@@ -1066,7 +1178,33 @@ async fn add_refutation(State(app): State<Ctx>, h: HeaderMap, Json(b): Json<NewR
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "enregistrement impossible"))?;
     let id = c.last_insert_rowid();
     db::audit(&c, &u.name, "démenti ajouté", &format!("{id} : {title}"));
-    Ok(Json(json!({ "id": id })))
+    if let Some(n) = b.narrative_id {
+        db::nlog(&c, n, &u.name, "démenti proposé", title);
+    }
+    Ok(Json(json!({ "id": id, "pending": true })))
+}
+
+/// Two-person rule: a refutation only counts (suggested on narratives, taught to the model) once a second
+/// person, never its author, has validated it.
+async fn validate_refutation(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
+    let u = need(&app, &h, &["admin", "analyste"])?;
+    let c = app.db.lock().unwrap();
+    let (by, done, nid, title): (String, Option<String>, Option<i64>, String) = c
+        .query_row("SELECT created_by,validated_by,narrative_id,title FROM refutations WHERE id=?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map_err(|_| err(StatusCode::NOT_FOUND, "démenti introuvable"))?;
+    if done.is_some() {
+        return Err(err(StatusCode::CONFLICT, "déjà validé"));
+    }
+    if by.eq_ignore_ascii_case(&u.name) {
+        return Err(err(StatusCode::FORBIDDEN, "un démenti doit être validé par une autre personne que son auteur"));
+    }
+    let _ = c.execute("UPDATE refutations SET validated_by=?1, validated_at=?2 WHERE id=?3", params![u.name, db::now(), id]);
+    db::audit(&c, &u.name, "démenti validé", &format!("{id} (auteur : {by})"));
+    if let Some(n) = nid {
+        db::nlog(&c, n, &u.name, "démenti validé", &title);
+    }
+    crate::classifier::retrain(&c);
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn del_refutation(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) -> Res {
@@ -1141,6 +1279,8 @@ async fn detach_post(State(app): State<Ctx>, h: HeaderMap, Path(id): Path<i64>) 
         .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "détachement impossible"))?;
     let nid = c.last_insert_rowid();
     let _ = c.execute("UPDATE posts SET narrative_id=?1 WHERE id=?2", params![nid, id]);
+    db::nlog(&c, from, &u.name, "publication détachée", &title);
+    db::nlog(&c, nid, &u.name, "récit créé par détachement", &title);
     // The centre of the narrative it left is recomputed from the posts that stay.
     let rest: Vec<Vec<f32>> = c
         .prepare("SELECT emb FROM posts WHERE narrative_id=?1 AND emb IS NOT NULL")
@@ -1236,17 +1376,20 @@ pub fn router(app: Ctx) -> Router {
         .route("/api/media", get(media))
         .route("/api/region", get(region_detail))
         .route("/api/outlets", post(set_outlet))
+        .route("/api/ingest", post(ingest))
         .route("/api/classifier", get(classifier_status))
         .route("/api/classifier/train", post(classifier_train))
         .route("/api/post/:id/detach", post(detach_post))
         .route("/api/refutations", get(list_refutations).post(add_refutation))
         .route("/api/refutations/:id", delete(del_refutation))
+        .route("/api/refutations/:id/validate", post(validate_refutation))
         .route("/api/report.pdf", get(report_now))
         .route("/api/reports", get(reports_list))
         .route("/api/reports/:name", get(report_file))
         .route("/api/alerts", get(alerts_state))
         .route("/api/recipients", post(add_recipient))
         .route("/api/recipients/:id", delete(del_recipient))
+        .route("/api/recipients/:id/daily", post(set_daily))
         .route("/api/recipients/:id/test", post(test_recipient))
         .route("/api/users", get(list_users).post(create_user))
         .route("/api/users/:id/reset2fa", post(reset_2fa))

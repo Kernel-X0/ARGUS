@@ -18,7 +18,7 @@ pub fn suggest(conn: &Connection, label: &str, centre: Option<&[f32]>, limit: us
     let ign = HashSet::new();
     let target = nlp::vector(label, "", &ign);
     let mut scored: Vec<(f32, Value)> = conn
-        .prepare("SELECT id,title,body,url,created,emb FROM refutations")
+        .prepare("SELECT id,title,body,url,created,emb FROM refutations WHERE validated_by IS NOT NULL")
         .and_then(|mut s| {
             s.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, i64>(4)?, r.get::<_, Option<Vec<u8>>>(5)?)))
                 .map(|r| r.flatten().collect::<Vec<_>>())
@@ -45,6 +45,7 @@ mod tests {
         let c = crate::db::open(":memory:").unwrap();
         for (t, b) in [("Démenti : pas d'attaque de caserne à Bamenda", "La vidéo diffusée est ancienne."), ("Démenti : recrutement frauduleux au nom du Mindef", "Aucun concours n'est ouvert.")] {
             c.execute("INSERT INTO refutations(title,body,created_by,created) VALUES (?1,?2,'t',1)", rusqlite::params![t, b]).unwrap();
+            c.execute("UPDATE refutations SET validated_by='v'", []).unwrap();
         }
         let s = suggest(&c, "Vidéo d'une attaque de caserne à Bamenda qui circule", None, 3);
         assert_eq!(s.len(), 1, "{s:?}");

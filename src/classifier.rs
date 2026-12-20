@@ -86,7 +86,7 @@ fn examples(c: &Connection) -> Vec<Example> {
         }
     }
     let refs: Vec<(i64, Vec<u8>)> = c
-        .prepare("SELECT id,emb FROM refutations WHERE emb IS NOT NULL")
+        .prepare("SELECT id,emb FROM refutations WHERE emb IS NOT NULL AND validated_by IS NOT NULL")
         .and_then(|mut st| st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|r| r.flatten().collect()))
         .unwrap_or_default();
     for (id, blob) in refs {

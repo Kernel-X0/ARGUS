@@ -102,6 +102,13 @@ pub fn recipients(conn: &Connection) -> Vec<Recipient> {
         .unwrap_or_default()
 }
 
+/// E-mail addresses that asked for the daily report.
+pub fn recipients_daily(conn: &Connection) -> Vec<String> {
+    conn.prepare("SELECT address FROM recipients WHERE active=1 AND kind='email' AND daily=1")
+        .and_then(|mut s| s.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()))
+        .unwrap_or_default()
+}
+
 pub fn valid_email(a: &str) -> bool {
     let a = a.trim();
     let Some((l, d)) = a.split_once('@') else { return false };
@@ -135,6 +142,10 @@ pub enum Sms {
 pub struct Channels {
     pub smtp: Option<Smtp>,
     pub sms: Option<Sms>,
+    /// Bot token for Telegram alerts (the same TELEGRAM_BOT_TOKEN as the reading connector).
+    pub telegram: Option<String>,
+    /// Twilio sender enabled for WhatsApp (TWILIO_WHATSAPP_FROM, with the Twilio credentials above).
+    pub whatsapp: Option<(String, String, String)>,
     pub base_url: String,
 }
 
@@ -156,7 +167,31 @@ pub fn channels() -> Channels {
         (_, _, _, Some(url)) => Some(Sms::Webhook { url, token: env("SMS_WEBHOOK_TOKEN") }),
         _ => None,
     };
-    Channels { smtp, sms, base_url: env("ARGUS_PUBLIC_URL").unwrap_or_default() }
+    let whatsapp = match (env("TWILIO_ACCOUNT_SID"), env("TWILIO_AUTH_TOKEN"), env("TWILIO_WHATSAPP_FROM")) {
+        (Some(sid), Some(token), Some(from)) => Some((sid, token, from)),
+        _ => None,
+    };
+    Channels { smtp, sms, telegram: env("TELEGRAM_BOT_TOKEN"), whatsapp, base_url: env("ARGUS_PUBLIC_URL").unwrap_or_default() }
+}
+
+pub async fn send_email_pdf(c: &Smtp, to: &str, subject: &str, body: &str, file: &str, pdf: Vec<u8>) -> Result<(), String> {
+    use lettre::message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart};
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+    let from: Mailbox = c.from.parse().map_err(|_| "SMTP_FROM invalide".to_string())?;
+    let to: Mailbox = to.parse().map_err(|_| "adresse invalide".to_string())?;
+    let part = MultiPart::mixed().singlepart(SinglePart::builder().header(ContentType::TEXT_PLAIN).body(body.to_string())).singlepart(Attachment::new(file.to_string()).body(pdf, ContentType::parse("application/pdf").unwrap()));
+    let msg = Message::builder().from(from).to(to).subject(subject).multipart(part).map_err(|e| e.to_string())?;
+    let builder = match c.security.as_str() {
+        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(&c.host).map_err(|e| e.to_string())?,
+        "none" => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&c.host),
+        _ => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&c.host).map_err(|e| e.to_string())?,
+    };
+    let mut builder = builder.port(c.port).timeout(Some(std::time::Duration::from_secs(30)));
+    if let (Some(u), Some(p)) = (&c.user, &c.password) {
+        builder = builder.credentials(Credentials::new(u.clone(), p.clone()));
+    }
+    builder.build().send(msg).await.map(|_| ()).map_err(|e| format!("SMTP : {e}"))
 }
 
 pub async fn send_email(c: &Smtp, to: &str, subject: &str, body: &str) -> Result<(), String> {
@@ -176,6 +211,57 @@ pub async fn send_email(c: &Smtp, to: &str, subject: &str, body: &str) -> Result
         builder = builder.credentials(Credentials::new(u.clone(), p.clone()));
     }
     builder.build().send(msg).await.map(|_| ()).map_err(|e| format!("SMTP : {e}"))
+}
+
+/// Telegram Bot API `sendMessage`. The base address can be overridden (TELEGRAM_API_BASE) to test against a local stub.
+pub async fn send_telegram(http: &reqwest::Client, token: &str, chat: &str, text: &str) -> Result<(), String> {
+    let base = env("TELEGRAM_API_BASE").unwrap_or_else(|| "https://api.telegram.org".into());
+    match http.post(format!("{base}/bot{token}/sendMessage")).json(&serde_json::json!({ "chat_id": chat, "text": text, "disable_web_page_preview": true })).send().await {
+        Ok(r) if r.status().is_success() => Ok(()),
+        Ok(r) => Err(format!("Telegram : HTTP {}", r.status())),
+        Err(e) => Err(format!("Telegram : {}", e.without_url())),
+    }
+}
+
+/// WhatsApp through Twilio: same API as SMS with `whatsapp:` addresses.
+pub async fn send_whatsapp(http: &reqwest::Client, c: &(String, String, String), to: &str, text: &str) -> Result<(), String> {
+    let base = env("TWILIO_API_BASE").unwrap_or_else(|| "https://api.twilio.com".into());
+    let from = if c.2.starts_with("whatsapp:") { c.2.clone() } else { format!("whatsapp:{}", c.2) };
+    match http.post(format!("{base}/2010-04-01/Accounts/{}/Messages.json", c.0)).basic_auth(&c.0, Some(&c.1)).form(&[("To", format!("whatsapp:{to}")), ("From", from), ("Body", text.to_string())]).send().await {
+        Ok(r) if r.status().is_success() => Ok(()),
+        Ok(r) => Err(format!("WhatsApp : HTTP {}", r.status())),
+        Err(e) => Err(format!("WhatsApp : {}", e.without_url())),
+    }
+}
+
+/// Telegram chat identifiers: a number (user, group, channel) or @channelname.
+pub fn valid_chat(a: &str) -> bool {
+    let digits = a.strip_prefix('-').unwrap_or(a);
+    (!digits.is_empty() && digits.len() <= 20 && digits.chars().all(|c| c.is_ascii_digit()))
+        || (a.starts_with('@') && a.len() >= 6 && a.len() <= 33 && a[1..].chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// One alert to one recipient, whatever the channel.
+pub async fn deliver(ch: &Channels, http: &reqwest::Client, kind: &str, addr: &str, subject: &str, body: &str, short: &str) -> Result<(), String> {
+    match kind {
+        "email" => match &ch.smtp {
+            Some(s) => send_email(s, addr, subject, body).await,
+            None => Err("e-mail non configuré (SMTP_HOST, SMTP_FROM)".into()),
+        },
+        "sms" => match &ch.sms {
+            Some(s) => send_sms(http, s, addr, short).await,
+            None => Err("SMS non configuré (TWILIO_* ou SMS_WEBHOOK_URL)".into()),
+        },
+        "telegram" => match &ch.telegram {
+            Some(t) => send_telegram(http, t, addr, &format!("{subject}\n{short}\n{}", ch.base_url)).await,
+            None => Err("Telegram non configuré (TELEGRAM_BOT_TOKEN)".into()),
+        },
+        "whatsapp" => match &ch.whatsapp {
+            Some(w) => send_whatsapp(http, w, addr, short).await,
+            None => Err("WhatsApp non configuré (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM)".into()),
+        },
+        _ => Err("type de destinataire inconnu".into()),
+    }
 }
 
 pub async fn send_sms(http: &reqwest::Client, c: &Sms, to: &str, text: &str) -> Result<(), String> {
@@ -225,13 +311,7 @@ pub async fn run(db: &Mutex<Connection>, http: &reqwest::Client) -> Outcome {
         }
         let mut delivered = 0;
         for r in targets {
-            let res = match (r.kind.as_str(), &ch.smtp, &ch.sms) {
-                ("email", Some(s), _) => send_email(s, &r.address, &d.subject, &d.body).await,
-                ("email", None, _) => Err("e-mail non configuré (SMTP_HOST, SMTP_FROM)".into()),
-                ("sms", _, Some(s)) => send_sms(http, s, &r.address, &d.sms).await,
-                ("sms", _, None) => Err("SMS non configuré (TWILIO_* ou SMS_WEBHOOK_URL)".into()),
-                _ => Err("type de destinataire inconnu".into()),
-            };
+            let res = deliver(&ch, http, &r.kind, &r.address, &d.subject, &d.body, &d.sms).await;
             match res {
                 Ok(()) => delivered += 1,
                 Err(e) => out.errors.push(format!("{} {} : {e}", r.kind, mask(&r.address))),

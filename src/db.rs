@@ -36,6 +36,8 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS wire(
             url TEXT PRIMARY KEY, title TEXT NOT NULL, source TEXT NOT NULL, platform TEXT NOT NULL, region TEXT, published INTEGER NOT NULL, fetched INTEGER NOT NULL);
          CREATE INDEX IF NOT EXISTS wire_pub ON wire(published);
+         CREATE TABLE IF NOT EXISTS narrative_log(id INTEGER PRIMARY KEY, narrative_id INTEGER NOT NULL, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+         CREATE INDEX IF NOT EXISTS narrative_log_n ON narrative_log(narrative_id);
          CREATE TABLE IF NOT EXISTS outlets(
             name TEXT PRIMARY KEY, country TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '', region TEXT, note TEXT NOT NULL DEFAULT '');
          CREATE TABLE IF NOT EXISTS feed_status(
@@ -44,7 +46,7 @@ pub fn open(path: &str) -> anyhow::Result<Connection> {
          CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);",
     )?;
     // Columns added after the first release: embeddings of posts, narratives (centre) and refutations.
-    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''"), ("wire", "places", "TEXT NOT NULL DEFAULT ''"), ("wire", "author", "TEXT NOT NULL DEFAULT ''"), ("feed_status", "fails", "INTEGER NOT NULL DEFAULT 0"), ("feed_status", "last_ok", "INTEGER")] {
+    for (t, c, ty) in [("posts", "emb", "BLOB"), ("narratives", "emb", "BLOB"), ("narratives", "emb_n", "INTEGER NOT NULL DEFAULT 0"), ("refutations", "emb", "BLOB"), ("wire", "summary", "TEXT NOT NULL DEFAULT ''"), ("wire", "tags", "TEXT NOT NULL DEFAULT ''"), ("wire", "places", "TEXT NOT NULL DEFAULT ''"), ("wire", "author", "TEXT NOT NULL DEFAULT ''"), ("feed_status", "fails", "INTEGER NOT NULL DEFAULT 0"), ("feed_status", "last_ok", "INTEGER"), ("refutations", "validated_by", "TEXT"), ("refutations", "validated_at", "INTEGER"), ("recipients", "daily", "INTEGER NOT NULL DEFAULT 0")] {
         let has: bool = conn.prepare(&format!("SELECT 1 FROM pragma_table_info('{t}') WHERE name='{c}'"))?.exists([])?;
         if !has {
             conn.execute(&format!("ALTER TABLE {t} ADD COLUMN {c} {ty}"), [])?;
@@ -138,6 +140,11 @@ pub fn purge_old(conn: &Connection) -> anyhow::Result<usize> {
         params![cutoff],
     )?;
     Ok(n)
+}
+
+/// One line in the action history of a narrative: who did what, when.
+pub fn nlog(conn: &Connection, narrative_id: i64, user: &str, action: &str, detail: &str) {
+    let _ = conn.execute("INSERT INTO narrative_log(narrative_id,ts,user,action,detail) VALUES (?1,?2,?3,?4,?5)", params![narrative_id, now(), user, action, detail]);
 }
 
 pub fn meta_get(conn: &Connection, k: &str) -> Option<String> {

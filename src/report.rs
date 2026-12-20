@@ -182,6 +182,52 @@ pub fn weekly_if_due(c: &Connection, dir: &std::path::Path) -> Option<std::path:
     Some(path)
 }
 
+/// The daily report is due once per day after 07:00 UTC.
+pub fn daily_due(c: &Connection) -> bool {
+    let now = db::now();
+    let last: i64 = db::meta_get(c, "daily_last").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let today = now - now % 86400;
+    now % 86400 >= 7 * 3600 && last < today
+}
+
+/// A plain-language summary of the last 24 hours, written from the data (no model involved), for the mail body.
+pub fn digest_text(c: &Connection) -> String {
+    let now = db::now();
+    let since = now - 86400;
+    let posts = q1(c, "SELECT COUNT(*) FROM wire WHERE published>=?1", &[&since]);
+    let kept = q1(c, "SELECT COUNT(*) FROM posts WHERE published>=?1", &[&since]);
+    let outlets = q1(c, "SELECT COUNT(DISTINCT source) FROM wire WHERE published>=?1", &[&since]);
+    let mut out = format!("ARGUS — synthèse des dernières 24 heures\n\n{posts} articles lus sur {outlets} médias, dont {kept} retenus par l'analyse.\n");
+    let top: Vec<(String, i64)> = c
+        .prepare("SELECT n.label,COUNT(*) FROM posts p JOIN narratives n ON n.id=p.narrative_id WHERE p.published>=?1 GROUP BY n.id ORDER BY COUNT(*) DESC LIMIT 5")
+        .and_then(|mut st| st.query_map(rusqlite::params![since], |r| Ok((r.get(0)?, r.get(1)?))).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
+    if top.is_empty() {
+        out += "\nAucun récit actif sur la période.\n";
+    } else {
+        out += "\nRécits les plus actifs :\n";
+        for (l, n) in top {
+            out += &format!("- {l} ({n} publication{})\n", if n > 1 { "s" } else { "" });
+        }
+    }
+    let regions: Vec<(String, i64)> = c
+        .prepare("SELECT region,COUNT(*) FROM wire WHERE region IS NOT NULL AND published>=?1 GROUP BY region ORDER BY COUNT(*) DESC LIMIT 3")
+        .and_then(|mut st| st.query_map(rusqlite::params![since], |r| Ok((r.get(0)?, r.get(1)?))).map(|r| r.flatten().collect()))
+        .unwrap_or_default();
+    if !regions.is_empty() {
+        out += &format!("\nRégions les plus citées : {}.\n", regions.iter().map(|(r, n)| format!("{r} ({n})")).collect::<Vec<_>>().join(", "));
+    }
+    let down = q1(c, "SELECT COUNT(*) FROM feed_status WHERE fails>=3", &[]);
+    if down > 0 {
+        out += &format!("\nAttention : {down} source(s) en panne.\n");
+    }
+    out + "\nLe rapport détaillé est en pièce jointe."
+}
+
+pub fn mark_daily(c: &Connection) {
+    db::meta_set(c, "daily_last", &db::now().to_string());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -6,6 +6,7 @@ use rusqlite::{params, Connection};
 use std::collections::HashSet;
 use std::sync::Mutex;
 
+#[derive(Debug, Clone)]
 pub struct NewPost {
     pub url: String,
     pub title: String,
@@ -51,6 +52,8 @@ pub fn parse_feed(bytes: &[u8], default_source: &str, platform: &'static str) ->
         // Google News titles end with " - Publisher".
         let (title, source) = match (platform, title.rsplit_once(" - ")) {
             ("presse", Some((t, s))) if s.len() < 60 => (t.trim().to_string(), s.trim().to_string()),
+            // A followed YouTube channel: its public name when accounts are shown, else the irreversible tag.
+            ("youtube", _) => (title, if show_accounts() { format!("YouTube · {default_source}") } else { pseudonym("youtube", default_source) }),
             _ => (title, default_source.to_string()),
         };
         let summary = e
@@ -89,6 +92,11 @@ pub fn parse_gdelt(body: &str) -> Vec<NewPost> {
         });
     }
     out
+}
+
+/// Public door for the ingestion endpoint: everything is read onto the wire, relevant items become posts.
+pub fn store_pub(conn: &Connection, posts: Vec<NewPost>, rules: &[nlp::KeywordRule]) -> (usize, usize) {
+    store_noting(conn, posts, rules, true, &mut Vec::new())
 }
 
 /// Returns (stored, rejected as off-topic).
@@ -266,7 +274,7 @@ pub async fn run_media(db: &Mutex<Connection>, http: &reqwest::Client) -> Report
 
 async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool) -> Report {
     let mut rep = Report::default();
-    let (keywords, feeds): (Vec<String>, Vec<(String, String)>) = {
+    let (keywords, feeds): (Vec<String>, Vec<(String, String, String)>) = {
         let c = db.lock().unwrap();
         backfill_regions(&c);
         let k = c
@@ -274,8 +282,8 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
             .and_then(|mut s| s.query_map([], |r| r.get(0)).map(|r| r.flatten().collect()))
             .unwrap_or_default();
         let f = c
-            .prepare("SELECT name, url FROM sources WHERE active=1")
-            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map(|r| r.flatten().collect()))
+            .prepare("SELECT name, url, kind FROM sources WHERE active=1")
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map(|r| r.flatten().collect()))
             .unwrap_or_default();
         (k, f)
     };
@@ -286,8 +294,8 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
         jobs.push((format!("Google Actualités « {k} »"), format!("https://news.google.com/rss/search?q={q}%20when%3A7d&hl=fr&gl=FR&ceid=FR:fr"), "presse", false));
         jobs.push((format!("GDELT « {k} »"), format!("https://api.gdeltproject.org/api/v2/doc/doc?query=%22{q}%22&mode=artlist&maxrecords=50&timespan=7d&format=json"), "presse", true));
     }
-    for (name, url) in feeds {
-        jobs.push((name, url, "rss", false));
+    for (name, url, kind) in feeds {
+        jobs.push((name, url, if kind == "youtube" { "youtube" } else { "rss" }, false));
     }
     // Fetch phase: every direct feed in parallel (bounded), GDELT one by one because it allows one request per 5 s.
     // A feed that keeps failing is skipped for a growing delay instead of being hammered.
@@ -338,7 +346,7 @@ async fn cycle(db: &Mutex<Connection>, http: &reqwest::Client, media_only: bool)
             }
             items = posts.len();
             rep.fetched += posts.len();
-            let (a, f) = store_noting(&db.lock().unwrap(), posts, &rules, platform == "rss", &mut rep.rejected);
+            let (a, f) = store_noting(&db.lock().unwrap(), posts, &rules, platform == "rss" || platform == "youtube", &mut rep.rejected);
             kept = a;
             rep.added += a;
             rep.filtered += f;
@@ -484,6 +492,15 @@ mod tests {
         assert_eq!(p[0].url, "https://t.me/canal_public/7");
         assert_eq!(p[0].title, "Rumeur sur la caserne");
         assert_eq!(next, Some(13));
+    }
+
+    #[test]
+    fn youtube_channel_feed_is_read_and_the_account_stays_a_tag() {
+        let xml = r#"<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Chaîne Exemple</title><entry><id>yt:video:abc123</id><title>Discours du ministre sur la défense</title><link rel="alternate" href="https://www.youtube.com/watch?v=abc123"/><author><name>Chaîne Exemple</name></author><published>2026-12-19T10:00:00+00:00</published><updated>2026-12-19T10:00:00+00:00</updated></entry></feed>"#;
+        let p = parse_feed(xml.as_bytes(), "UCtest", "youtube");
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].url, "https://www.youtube.com/watch?v=abc123");
+        assert!(p[0].source.starts_with("youtube:") || p[0].source.starts_with("YouTube · "));
     }
 
     #[test]
