@@ -23,7 +23,27 @@ C'est un **seul programme** écrit en Rust (un binaire, une base SQLite, une int
 | Apprendre | Le classifieur s'entraîne sur vos qualifications et affiche un score « IA » quand il est fiable. |
 | Exploiter | Réglages dans l'interface (aucun fichier à éditer), sauvegardes chiffrées, journal d'audit infalsifiable, page Système. |
 
-## Démarrage rapide (5 minutes)
+## Essai rapide, sans double authentification
+
+Pour voir ARGUS tourner en deux minutes, sans application d'authentification :
+
+```bash
+git clone git@github.com:Kernel-X0/ARGUS.git && cd ARGUS
+cargo build --release
+mkdir -p data
+ARGUS_PASSWORD='Essai-Argus-2026!' ./target/release/argus adduser admin admin --db data/argus.db
+./target/release/argus serve --db data/argus.db --no-2fa
+```
+
+Ouvrez <http://127.0.0.1:8080> et connectez-vous avec `admin` et le mot de passe ci-dessus : **le champ « code à 6 chiffres » n'apparaît pas**. (La commande `adduser` affiche quand même un QR code : ignorez-le.)
+
+- `--no-2fa` est **réservé à l'essai** : ARGUS refuse de démarrer si l'adresse d'écoute n'est pas `127.0.0.1`. Ne l'utilisez jamais en production.
+- Mot de passe exigé : 12 caractères minimum, au moins trois types de caractères (minuscules, majuscules, chiffres, symboles).
+- Sans le modèle de regroupement par le sens, ARGUS regroupe par le vocabulaire (moins fin). Pour l'installer (environ 460 Mo, une seule fois) : `./target/release/argus model install --db data/argus.db`.
+- La première collecte démarre toute seule quelques secondes après le lancement.
+- Pour revenir à la sécurité normale : relancez **sans** `--no-2fa` (la connexion demande alors le code de l'application d'authentification, enregistrée avec le QR code de `adduser`).
+
+## Démarrage normal (avec double authentification)
 
 ```bash
 cargo build --release                       # compile le binaire (target/release/argus)
@@ -33,8 +53,6 @@ ARGUS_PASSWORD='Un-mot-de-passe-solide-2026' ./target/release/argus adduser admi
 ```
 
 Ouvrez <http://127.0.0.1:8080> et connectez-vous avec le compte et le code à 6 chiffres de l'application d'authentification (le QR code est affiché à la création du compte).
-
-Pour un essai local sans application d'authentification : `argus serve --db data/argus.db --no-2fa` (accepté seulement sur 127.0.0.1).
 
 La première collecte démarre seule quelques secondes après le lancement ; ensuite les médias directs sont relus toutes les 3 minutes et un cycle complet toutes les 15 minutes (`--every`).
 
