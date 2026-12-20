@@ -41,6 +41,7 @@ La première collecte démarre seule quelques secondes après le lancement ; ens
 - [Guide d'utilisation](docs/guide-utilisateur.md) : chaque écran, avec captures.
 - [Installation, lancement et exploitation](docs/exploitation.md) : ligne de commande, Docker et HTTPS, réglages, sauvegardes, sécurité.
 - [Architecture](docs/architecture.md) : modules, flux de données, base de données, API.
+- [Le modèle MiniLM](docs/minilm.md) : architecture, entraînement, données associées, qualité, affinage.
 - [Apprentissage automatique en Rust](docs/apprentissage-automatique.md) : ce qui tourne déjà, ce qui est possible, ce qui ne l'est pas.
 
 ## Tests

@@ -33,6 +33,7 @@ Un **seul binaire** contient : le serveur web (axum), la collecte (tâches tokio
 | `collect.rs` | lecture des flux en parallèle (6 à la fois), reprise, délais croissants en cas d'échec, états de flux, extraction des images des flux, filtre « média étranger » |
 | `nlp.rs` | jetons, vecteurs de termes, filtre de pertinence, annuaire d'environ 400 lieux (villes, départements, régions), pays cités, thèmes |
 | `embed.rs` | modèle `paraphrase-multilingual-MiniLM-L12-v2` (384 dimensions) exécuté en local avec candle |
+| `themes.rs` | thèmes par le sens : phrases types, score centré par thème, `argus themes` pour régler |
 | `narrative.rs` | regroupement en récits, propagation, détection des reprises coordonnées |
 | `classifier.rs` | régression logistique sur embeddings, entraînée par vos qualifications |
 | `refutations.rs` | base de démentis, suggestions par similarité |

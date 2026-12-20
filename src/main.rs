@@ -13,6 +13,7 @@ mod ops;
 mod pdf;
 mod refutations;
 mod settings;
+mod themes;
 mod report;
 mod web;
 
@@ -31,6 +32,8 @@ const HELP: &str = "ARGUS — veille des récits et rumeurs publics
   argus model install [--db argus.db]            télécharge le modèle d'embeddings (une seule fois)
   argus regroup --yes [--db argus.db]            regroupe de nouveau les récits non qualifiés (après installation du modèle)
   argus alerts [--db argus.db]                   évalue et envoie les alertes en attente (sans collecte)
+  argus export-pairs [--db argus.db] [--out paires.tsv]  exporte les paires d'entraînement issues de vos qualifications
+  argus themes [--db argus.db]                   mesure la classification des thèmes par le sens (réglage des seuils)
   argus backup [--db argus.db] [--dir backups]    sauvegarde chiffrée de la base
   argus restore FICHIER.bak --db argus.db [--force]  restaure une sauvegarde (serveur arrêté)
   argus collect [--db argus.db] [--show-rejected]  un cycle de collecte puis arrêt (--show-rejected : titres écartés)
@@ -60,12 +63,53 @@ fn load_env_file() {
     eprintln!("configuration : {n} variable(s) lue(s) dans {path}");
 }
 
+/// Pairs for fine-tuning, one per line `label<TAB>text A<TAB>text B` (the format of `tools/regroupement-eval.tsv`).
+/// Same story (1): posts the analysts left in the same qualified narrative. Different stories (0): posts of two
+/// different qualified narratives.
+fn export_pairs(conn: &rusqlite::Connection, out: &str) -> anyhow::Result<(usize, usize)> {
+    use std::collections::HashMap;
+    let rows: Vec<(i64, String)> = conn
+        .prepare("SELECT p.narrative_id,p.title,p.summary FROM posts p JOIN narratives n ON n.id=p.narrative_id WHERE n.status IN ('vrai','faux','trompeur') ORDER BY p.narrative_id,p.published")?
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, embed::post_text(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?))))?
+        .flatten()
+        .collect();
+    let mut by: HashMap<i64, Vec<String>> = HashMap::new();
+    for (g, t) in rows {
+        by.entry(g).or_default().push(t);
+    }
+    let clean = |t: &str| t.replace(['\t', '\n', '\r'], " ");
+    let mut lines = Vec::new();
+    let (mut pos, mut neg) = (0, 0);
+    let mut ids: Vec<&i64> = by.keys().collect();
+    ids.sort();
+    for g in &ids {
+        let v = &by[*g];
+        for i in 0..v.len().min(6) {
+            for j in i + 1..v.len().min(6) {
+                lines.push(format!("1\t{}\t{}", clean(&v[i]), clean(&v[j])));
+                pos += 1;
+            }
+        }
+    }
+    for (k, g) in ids.iter().enumerate() {
+        let other = ids[(k + 1) % ids.len().max(1)];
+        if other != *g {
+            for (a, b) in by[*g].iter().take(4).zip(by[other].iter()) {
+                lines.push(format!("0\t{}\t{}", clean(a), clean(b)));
+                neg += 1;
+            }
+        }
+    }
+    std::fs::write(out, lines.join("\n") + "\n")?;
+    Ok((pos, neg))
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     load_env_file();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dbpath = arg(&args, "--db").unwrap_or_else(|| "argus.db".into());
-    if matches!(args.first().map(String::as_str), Some("serve" | "collect" | "alerts" | "regroup")) {
+    if matches!(args.first().map(String::as_str), Some("serve" | "collect" | "alerts" | "regroup" | "themes")) {
         if embed::init(&embed::model_dir(&dbpath)) {
             eprintln!("regroupement : embeddings (modèle multilingue local)");
         } else {
@@ -131,12 +175,45 @@ async fn main() -> anyhow::Result<()> {
             // Vectors are recomputed: the text preparation may have changed since they were stored.
             let _ = app.db.lock().unwrap().execute("UPDATE posts SET emb=NULL", []);
             let n = embed::fill_missing(&app.db).await;
+            // Everything else stored as a vector is in the old model's space too: refutations are embedded again,
+            // and the themes by meaning are recomputed (their per-theme averages depend on the model).
+            if let Some(e) = embed::get() {
+                let c = app.db.lock().unwrap();
+                let refs: Vec<(i64, String)> = c.prepare("SELECT id,title,body FROM refutations")?.query_map([], |r| Ok((r.get::<_, i64>(0)?, embed::post_text(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?))))?.flatten().collect();
+                for (id, t) in refs {
+                    if let Ok(v) = e.embed(&[t]) {
+                        let _ = c.execute("UPDATE refutations SET emb=?1 WHERE id=?2", rusqlite::params![embed::to_blob(&v[0]), id]);
+                    }
+                }
+            }
+            {
+                let c = app.db.lock().unwrap();
+                let _ = c.execute("UPDATE wire SET themes_sem=0", []);
+                let _ = c.execute("DELETE FROM meta WHERE k='themes_mu_v1'", []);
+            }
             let (dissolved, placed) = narrative::regroup(&app.db.lock().unwrap(), &Default::default())?;
             println!("{n} publications vectorisées ; {dissolved} récits défaits, {placed} publications regroupées.");
         }
         Some("model") => {
             let dir = embed::model_dir(&dbpath);
             match args.get(1).map(String::as_str) {
+                Some("install") if arg(&args, "--from").is_some() => {
+                    // A model fine-tuned elsewhere (tools/finetune): same layout, checked before it replaces the current one.
+                    let from = std::path::PathBuf::from(arg(&args, "--from").unwrap());
+                    anyhow::ensure!(embed::installed(&from), "{} doit contenir config.json, model.safetensors et tokenizer.json", from.display());
+                    embed::Embedder::load(&from).map_err(|e| anyhow::anyhow!("modèle illisible : {e:#}"))?;
+                    if dir.exists() {
+                        let old = dir.with_extension("avant");
+                        let _ = std::fs::remove_dir_all(&old);
+                        std::fs::rename(&dir, &old)?;
+                        println!("Ancien modèle conservé dans {}", old.display());
+                    }
+                    std::fs::create_dir_all(&dir)?;
+                    for f in ["config.json", "model.safetensors", "tokenizer.json"] {
+                        std::fs::copy(from.join(f), dir.join(f))?;
+                    }
+                    println!("Modèle affiné installé dans {}. Relancez le serveur, puis « argus regroup --yes » pour regrouper de nouveau les récits non qualifiés.", dir.display());
+                }
                 Some("install") => {
                     println!("Modèle d'embeddings multilingue (≈ 470 Mo) vers {}", dir.display());
                     embed::install(&dir).await?;
@@ -197,6 +274,22 @@ async fn main() -> anyhow::Result<()> {
                 }
                 _ => println!("argus model install | argus model test \"texte A\" \"texte B\" …"),
             }
+        }
+        Some("export-pairs") => {
+            // Training data made by the analysts' own decisions: argus export-pairs --out paires.tsv
+            let conn = db::open(&dbpath)?;
+            let out = arg(&args, "--out").unwrap_or_else(|| "paires.tsv".into());
+            let (n_pos, n_neg) = export_pairs(&conn, &out)?;
+            println!("{n_pos} paires « même histoire » et {n_neg} paires « histoires différentes » écrites dans {out}");
+            if n_pos < 200 || n_neg < 200 {
+                println!("C'est trop peu pour affiner un modèle (comptez au moins quelques centaines de paires de chaque sorte, issues de récits qualifiés). Qualifiez davantage de récits, ou détachez les publications mal rangées.");
+            }
+            return Ok(());
+        }
+        Some("themes") => {
+            let conn = db::open(&dbpath)?;
+            themes::report(&conn);
+            return Ok(());
         }
         Some("backup") => {
             let conn = db::open(&dbpath)?;
@@ -278,6 +371,10 @@ async fn main() -> anyhow::Result<()> {
                 loop {
                     let got = images::enrich_pending(&pics.db, &pics.http, 20).await;
                     let hashed = images::hash_pending(&pics.db, &pics.http, 40).await;
+                    let themed = themes::fill_pending(&pics.db).await;
+                    if themed > 0 {
+                        eprintln!("thèmes : {themed} articles classés par le sens");
+                    }
                     if got + hashed > 0 {
                         eprintln!("images : {got} trouvées dans les pages d'articles, {hashed} empreintes calculées");
                     }

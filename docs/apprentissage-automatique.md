@@ -11,7 +11,8 @@
 | Apprentissage continu | Le modèle se réentraîne à chaque qualification d'un récit et à chaque démenti validé ; il apprend donc **votre** définition du trompeur | `classifier.rs`, page Apprentissage |
 | Images reprises par d'autres médias | **Empreinte perceptuelle** dHash 64 bits (réduction à 9×8 pixels, comparaison des voisins) et distance de Hamming | `images.rs` |
 | Fiabilité des médias, reprises coordonnées | Statistique simple (part de récits faux sur les récits qualifiés ; titres quasi identiques de plusieurs médias dans l'heure) | `web.rs`, `narrative.rs` |
-| Thèmes, pays, lieux | Règles et annuaires (pas d'apprentissage) | `nlp.rs` |
+| Thèmes | Règles de mots-clés **et** proximité de sens avec des phrases types, score centré sur la moyenne de chaque thème | `nlp.rs`, `themes.rs` |
+| Pays, lieux | Annuaires (pas d'apprentissage) | `nlp.rs` |
 
 Choix délibéré : avec quelques dizaines ou centaines de récits qualifiés, un modèle linéaire sur de bons embeddings est plus fiable et plus explicable qu'un gros réseau, et il s'entraîne en moins d'une seconde.
 
@@ -31,13 +32,13 @@ Choix délibéré : avec quelques dizaines ou centaines de récits qualifiés, u
 
 Classées par rapport gain / effort :
 
-1. **Thèmes par similarité sémantique** *(faible effort, gain immédiat).* Aujourd'hui 247 articles sur 369 sont « sans thème » car la classification repose sur des mots-clés. On peut décrire chaque thème par quelques phrases types, calculer leur embedding avec le modèle déjà chargé, et affecter un article au thème le plus proche (au-dessus d'un seuil). Aucun nouveau modèle, aucune donnée à étiqueter ; les corrections des analystes pourraient ensuite l'affiner.
+1. ~~Thèmes par similarité sémantique~~ **fait** : les articles sans thème sont passés de 382 à 167 sur un échantillon de 600 (voir [le modèle MiniLM](minilm.md)). Reste à valider sur des articles étiquetés à la main.
 2. **Détection d'anomalies de volume** *(faible).* Moyenne mobile et écart-type par région et par thème pour signaler « 4 fois plus de publications que d'habitude », en complément des alertes sur les récits.
 3. **Reconnaissance d'entités** (personnes, organisations, lieux) *(moyen).* Un modèle NER multilingue exécuté avec candle remplacerait l'annuaire de lieux et alimenterait des fiches « acteurs ».
 4. **Ton envers le Cameroun et ses forces** *(moyen).* Un modèle de sentiment multilingue local, au lieu de passer par une IA en ligne.
 5. **Étiquettes d'images** *(moyen).* Un modèle type CLIP (candle) pour décrire ou rechercher des images sans API externe, avec un traitement par lots en tâche de fond.
 6. **Regroupement par densité** (HDBSCAN) *(moyen).* Pour découvrir des récits émergents au lieu d'attendre qu'une publication ressemble à un récit existant.
-7. **Affinage du modèle de regroupement sur vos données** *(élevé).* À faire hors ligne (Python), puis exporter les poids vers ARGUS ; à envisager quand plusieurs milliers de paires de publications seront étiquetées.
+7. **Affinage du modèle de regroupement sur vos données** *(élevé).* Outils prêts (`argus export-pairs`, `tools/finetune/finetune.py`, `argus model install --from`), à utiliser quand quelques centaines de récits seront qualifiés ; procédure et précautions dans [le modèle MiniLM](minilm.md).
 
 ## Ce qu'il ne faut pas attendre
 
