@@ -1,0 +1,5 @@
+services:
+  argus:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.localtest

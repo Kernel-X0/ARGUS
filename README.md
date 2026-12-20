@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/logo-banniere.png" alt="ARGUS — veille des récits publics" width="640"></p>
+
 # ARGUS — veille des récits et rumeurs publics
 
 ARGUS surveille ce qui se publie sur le Cameroun (presse, flux RSS, YouTube, Telegram, médias étrangers), regroupe les publications qui racontent la même histoire, repère celles qui se propagent, et aide une équipe d'analystes à les qualifier, à y répondre par des démentis officiels et à alerter les bonnes personnes.

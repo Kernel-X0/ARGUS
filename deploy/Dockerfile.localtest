@@ -1,0 +1,10 @@
+# Local verification only (the Debian base cannot be pulled on this machine): same runtime layout, host-built binary.
+FROM archlinux:latest
+RUN useradd --system --uid 10001 --home-dir /data argus && mkdir -p /data && chown argus /data
+COPY deploy/bin/argus /usr/local/bin/argus
+USER argus
+WORKDIR /data
+VOLUME /data
+EXPOSE 8080
+ENTRYPOINT ["argus"]
+CMD ["serve", "--addr", "0.0.0.0:8080", "--db", "/data/argus.db", "--secure-cookie"]

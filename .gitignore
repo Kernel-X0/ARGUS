@@ -6,5 +6,5 @@ backups/
 data/
 local/
 tools/cache/
-img/
-reports/
+/img/
+/reports/
