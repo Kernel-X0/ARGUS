@@ -519,3 +519,9 @@ button.cbar.tb{width:100%;background:none;border:0;color:var(--fg);cursor:pointe
 @keyframes blink{50%{opacity:.25}}
 .bump{animation:bump .9s ease-out}@keyframes bump{30%{color:var(--acc);text-shadow:0 0 14px var(--acc)}}
 @media(prefers-reduced-motion:reduce){.areain,.areaup,.livering,.livedot i,.bump{animation:none}.cbar i,.hrect,.dsvg circle{transition:none}}
+
+/* the feed-health notice floats over the map instead of becoming a flex item that squeezes it */
+.stage>.health{position:absolute;left:16px;bottom:118px;z-index:2;max-width:min(430px,42%);padding:8px 12px;border:1px solid rgba(255,176,32,.35);border-radius:8px;background:rgba(3,8,16,.82);font:12px/1.4 var(--display);color:var(--amber)}
+.stage>.health:empty{display:none}
+.stage>.unloc{z-index:2}
+@media(max-width:1100px){.stage>.health{bottom:80px}}

@@ -251,7 +251,7 @@ async fn overview(State(app): State<Ctx>, h: HeaderMap, Query(q): Query<OvQuery>
     let wire_total: i64 = c.query_row("SELECT COUNT(*) FROM wire WHERE published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
     let wire_placed: i64 = c.query_row("SELECT COUNT(*) FROM wire WHERE region IS NOT NULL AND published>=?1", params![now - span], |r| r.get(0)).unwrap_or(0);
     Ok(Json(json!({
-        "feeds_down": c.prepare("SELECT label,last_ok,error FROM feed_status WHERE fails>=3 ORDER BY label").and_then(|mut st| st.query_map([], |r| Ok(json!({ "label": r.get::<_, String>(0)?, "last_ok": r.get::<_, Option<i64>>(1)?, "error": r.get::<_, Option<String>>(2)? }))).map(|r| r.flatten().collect::<Vec<Value>>())).unwrap_or_default(),
+        "feeds_down": c.prepare("SELECT label,last_ok,error FROM feed_status WHERE fails>=3 AND label NOT LIKE 'GDELT%' ORDER BY label").and_then(|mut st| st.query_map([], |r| Ok(json!({ "label": r.get::<_, String>(0)?, "last_ok": r.get::<_, Option<i64>>(1)?, "error": r.get::<_, Option<String>>(2)? }))).map(|r| r.flatten().collect::<Vec<Value>>())).unwrap_or_default(),
         "wire": { "hourly": w_hourly, "daily": w_daily, "total": wire_total, "placed": wire_placed, "towns": towns },
         "kpi": { "posts24": posts24, "prev24": prev24, "narratives": list.len(), "alerts": alerts, "high": high, "sources": sources, "last_collect": last },
         "grouping": if crate::embed::get().is_some() { "embeddings" } else { "lexical" }, "hourly": hourly, "daily": daily, "regions": regions, "days": days,

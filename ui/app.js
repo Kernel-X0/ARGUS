@@ -209,7 +209,8 @@ async function loadDash(quiet) {
   const hot = new Set(d.narratives.filter(n => n.region && (n.propagating || n.risk === "élevé")).map(n => n.region));
   const emb = d.grouping === "embeddings";
   $("#grouping").className = "tech " + (emb ? "on" : "off"); $("#grouping").textContent = emb ? t.g_emb : t.g_lex;
-  const tension = Math.min(100, k.alerts * 30 + k.high * 12 + todo * 2);
+  // Alerts and high-risk narratives drive the index; the backlog of narratives to qualify only adds a little (it used to saturate the gauge by itself).
+  const tension = Math.min(100, Math.round(k.alerts * 30 + k.high * 12 + Math.min(20, todo * 0.25)));
   $("#tension").textContent = tension + " / 100"; requestAnimationFrame(() => { $("#tbar").style.width = tension + "%"; });
   const unl = Math.max(0, d.wire.total - d.wire.placed);
   $("#unloc").innerHTML = d.wire.total && unl ? `<b>${unl}</b> ${L("articles sans lieu cité", "articles with no place named")} (${Math.round(unl * 100 / d.wire.total)} %) · ${L("origine = pays du média", "origin = outlet’s country")}` : "";
